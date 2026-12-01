@@ -434,14 +434,14 @@ describe("submitSignatureRequest round-trip", () => {
   });
 
   it.each([
-    { name: "the legacy key version 0", keyVersion: 0n },
-    { name: "key version 1, at which the MPC serves no bidirectional request", keyVersion: 1n },
-    { name: "key version 3, beyond the latest the MPC supports", keyVersion: 3n },
-    { name: "the widest key version 255", keyVersion: 255n },
-  ])("rejects $name", async ({ keyVersion }) => {
+    { name: "the legacy key version 0", rejected: 0n },
+    { name: "key version 1, at which the MPC serves no bidirectional request", rejected: 1n },
+    { name: "key version 3, beyond the latest the MPC supports", rejected: 3n },
+    { name: "the widest key version 255", rejected: 255n },
+  ])("rejects $name", async ({ rejected }) => {
     const { contract, ctx } = await deployContract();
     await expect(
-      contract.circuits.submitSignatureRequest(ctx, EVM_NONCE, keyVersion),
+      contract.circuits.submitSignatureRequest(ctx, EVM_NONCE, rejected),
     ).rejects.toThrow(/keyVersion must be 2/);
   });
 });
