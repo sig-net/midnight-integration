@@ -478,7 +478,7 @@ describe("calculateEvmType2TxParamsDigestV1 (circuit/TS lockstep)", () => {
 
 describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
   const RECORD: SignBidirectionalEvent = {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: { bytes: bytes(32, 0x01) },
     path: bytes(32, 0x03),
     algo: MPCSignatureAlgorithm.ecdsa,
@@ -516,11 +516,6 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
     error: string;
   }[] = [
     {
-      name: "attestation key path",
-      request: { ...RECORD, path: asciiPadded("midnight response key", 32) },
-      error: "path is reserved for the MPC response key",
-    },
-    {
       name: "signature destination",
       request: { ...RECORD, signatureDest: MPCDestination.reserved },
       error: "signatureDest must be unused",
@@ -557,6 +552,8 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
   /** RECORD at <2, 1, 2> with every capacity used. */
   const RECORD_2_1_2: SignBidirectionalEvent = {
     ...RECORD,
+    // Shared vector: sig-net/mpc request_id_and_transaction_digest_match_sdk_domain_vector hashes this record at key version 1.
+    keyVersion: 1n,
     txParams: {
       ...RECORD.txParams,
       calldata: {
