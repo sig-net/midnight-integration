@@ -20,10 +20,11 @@ export const MPC_PARAMS_BYTES = 64;
 export const SELECTOR_BYTES = 4;
 
 /**
- * The MPC signing key version (`keyVersion` field value):
- * `constructSignBidirectionalEventV1` requires exactly this value.
+ * The MPC signing key version (`keyVersion` field value), the only one the MPC
+ * serves bidirectional requests at: `constructSignBidirectionalEventV1`
+ * requires exactly this value.
  */
-export const SIGNET_DEFAULT_KEY_VERSION = 1n;
+export const SIGNET_DEFAULT_KEY_VERSION = 2n;
 
 /**
  * Encode text as zero-padded ASCII bytes, the Compact `pad(N, "text")`

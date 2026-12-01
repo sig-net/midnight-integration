@@ -67,7 +67,7 @@ const CPK = "0".repeat(64);
 
 // The caller-supplied circuit args of a valid submit.
 const EVM_NONCE = 7n;
-const KEY_VERSION = 1n;
+const KEY_VERSION = 2n;
 
 // The address the contract runs at: what kernel.self() stamps as a record's sender.
 const CONTRACT_ADDRESS = sampleContractAddress();
