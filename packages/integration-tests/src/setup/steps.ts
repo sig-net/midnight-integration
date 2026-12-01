@@ -280,14 +280,14 @@ export async function deploySignetResponderStep(
 }
 
 /**
- * Derive (or check) the MPC response key for the deployed CALLER contract:
- * `MPC_RESPONSE_KEY = f(MPC root key, caller contract address, "midnight
- * response key")` — the sender-scoped derivation the real MPC uses for
- * respond-bidirectional signing. The key depends on the caller's address, so
- * this step MUST run after the caller deploy; the flow file then pins the
- * key on-chain via the caller's one-shot initialise circuit. The fakenet
- * responder derives the same key per request from its MPC_ROOT_KEY + the
- * request's sender, so nothing extra is handed off.
+ * Derive (or check) MPC_RESPONSE_KEY, the deployed CALLER contract's key
+ * version 2 attestation key, from the MPC root public key and the caller
+ * contract address alone by `deriveMidnightResponseKey`.
+ * The key depends on the caller's address, so this step MUST run after the
+ * caller deploy, and the flow file then pins it on-chain through the caller's
+ * one-shot initialise circuit.
+ * The fakenet responder derives the same key per request from its
+ * MPC_ROOT_KEY and the request's sender, so nothing extra is handed off.
  *
  * @param env - The suite's env accumulator.
  * @throws {Error} If a pre-set MPC_RESPONSE_KEY disagrees with the derivation.
