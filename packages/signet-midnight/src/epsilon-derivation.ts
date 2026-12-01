@@ -1,14 +1,13 @@
-// Epsilon key derivation: contract address + path -> derived key and its EVM account.
+// Key derivation by purpose: a key is `root + epsilon * G` on secp256k1, epsilon being
+// keccak256 of `sig.network derivation:<keyVersion>:<purpose>:midnight:mainnet:<fields>`.
 //
 // This belongs in github.com/sig-net/signet.js, kept here until upstreamed.
-//
-// v2.0.0 (COLON-separated) is the only scheme this SDK derives: the Compact
-// contracts assert `keyVersion == 1`, which selects v2.
 
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { computeAddress, keccak256, toUtf8Bytes } from "ethers";
 
 import { bigintToBytes32BE, bytesToBigintBE, bytesToHex, stripHexPrefix } from "./byte-codecs.ts";
+import { SIGNET_DEFAULT_KEY_VERSION } from "./constants.ts";
 import {
   formatSecp256k1PublicKey,
   parseSecp256k1PublicKeyToNoblePoint,
@@ -18,12 +17,17 @@ import {
 import type { SignBidirectionalEvent } from "./signet-requests.ts";
 
 /**
- * Domain prefix of the sig-net v2.0.0 epsilon derivation scheme. The full
- * derivation string is `<prefix>:midnight:mainnet:<requester>:<path>`
- * (colon-separated), matching `caip2_derivation_path` in the MPC's
- * `signet-crypto/src/kdf.rs`.
+ * The purpose segment of a derivation string
+ * `sig.network derivation:<keyVersion>:<purpose>:<caip2>:<fields>`, which the
+ * MPC (`signet-crypto/src/kdf.rs`) separates keys by: each purpose derives a
+ * disjoint key set from the same root.
  */
-export const EPSILON_DERIVATION_PREFIX = "sig.network v2.0.0 epsilon derivation";
+export enum KeyPurpose {
+  /** Signs a contract's requested transactions. Fields: `<requester>:<path>`. */
+  Bidirectional = "bidirectional",
+  /** Signs the MPC's responses to one contract. Fields: `<requester>`. */
+  Attestation = "attestation",
+}
 
 /**
  * CAIP-2 chain id component of every Midnight derivation string. The MPC
@@ -32,19 +36,6 @@ export const EPSILON_DERIVATION_PREFIX = "sig.network v2.0.0 epsilon derivation"
  * network a contract is deployed on.
  */
 export const MIDNIGHT_CAIP2_ID = "midnight:mainnet";
-
-/**
- * The FIXED derivation path of the MPC's respond-bidirectional RESPONSE key
- * for Midnight client contracts. It enters the derivation string verbatim,
- * mirroring the real MPC's per-chain `<chain> response key` convention
- * (sig-net/mpc chain-signatures/node/src/respond_bidirectional.rs). The
- * response key is derived PER CLIENT CONTRACT from (the client contract's
- * own address, this path): it is not the MPC root key and not the key that
- * signs the requested transaction. Client contracts store the key itself
- * with a one-shot `initialise` circuit after deploy and verify
- * RespondBidirectionalEvents against it.
- */
-export const MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH = "midnight response key";
 
 /**
  * The two fields of a request record that, with the MPC root key, select
@@ -69,11 +60,10 @@ function normaliseRequesterAddress(contractAddress: string): string {
 
 /**
  * Derive the REQUEST SIGNING key: the public key the MPC network signs a
- * Midnight contract's requested transactions with, using the sig-net v2.0.0
- * epsilon scheme:
- * `epsilon = keccak256("<prefix>:midnight:mainnet:<requester>:<path>")` and
- * `derivedPubKey = mpcRootPubKey + epsilon * G` on secp256k1. The MPC
- * treats `path` as an opaque string. For a request record already in hand,
+ * Midnight contract's requested transactions with,
+ * `mpcRootPubKey + epsilon * G` on secp256k1 with the epsilon of
+ * {@link deriveBidirectionalEpsilon}. The MPC treats `path` as an opaque
+ * string. For a request record already in hand,
  * {@link deriveSignBidirectionalEventSigningKey} renders the two record
  * fields itself.
  *
@@ -96,7 +86,10 @@ export function deriveMidnightRequestSigningKey(
   contractAddress: string,
   path: string,
 ): Secp256k1Point {
-  return deriveChildKey(mpcSecp256k1PublicKey, normaliseRequesterAddress(contractAddress), path);
+  return deriveChildKey(
+    mpcSecp256k1PublicKey,
+    deriveBidirectionalEpsilon(normaliseRequesterAddress(contractAddress), path),
+  );
 }
 
 /**
@@ -178,22 +171,47 @@ export function deriveSignBidirectionalEventSignerEvmAddress(
 }
 
 /**
- * The epsilon scalar of the sig-net v2.0.0 derivation scheme:
- * `keccak256("<prefix>:midnight:mainnet:<requester>:<path>")` reduced mod
- * the secp256k1 curve order, the chain id fixed to
- * {@link MIDNIGHT_CAIP2_ID}. Child keys are `root + epsilon` (secret side) and
- * `rootPubKey + epsilon * G` (public side).
+ * The epsilon scalar of a {@link KeyPurpose.Bidirectional} key:
+ * `keccak256("sig.network derivation:2:bidirectional:midnight:mainnet:<requester>:<path>")`
+ * reduced mod the secp256k1 curve order, the key version taken from
+ * {@link SIGNET_DEFAULT_KEY_VERSION}. Child keys are `root + epsilon` (secret
+ * side) and `rootPubKey + epsilon * G` (public side).
  *
  * @param requester - The requester component of the derivation string,
  *   verbatim (no normalisation: callers must agree on the exact rendering).
- * @param path - The derivation path string.
+ * @param path - The derivation path string, verbatim.
  * @returns The epsilon scalar, in `[0, n)`.
  */
-export function deriveEpsilon(requester: string, path: string): bigint {
-  const fullPath = `${EPSILON_DERIVATION_PREFIX}:${MIDNIGHT_CAIP2_ID}:${requester}:${path}`;
+export function deriveBidirectionalEpsilon(requester: string, path: string): bigint {
+  return epsilonOf(KeyPurpose.Bidirectional, `${requester}:${path}`);
+}
+
+/**
+ * The epsilon scalar of a contract's {@link KeyPurpose.Attestation} key:
+ * `keccak256("sig.network derivation:2:attestation:midnight:mainnet:<requester>")`
+ * reduced mod the secp256k1 curve order, the key version taken from
+ * {@link SIGNET_DEFAULT_KEY_VERSION}.
+ *
+ * @param requester - The requester component of the derivation string,
+ *   verbatim (no normalisation: callers must agree on the exact rendering).
+ * @returns The epsilon scalar, in `[0, n)`.
+ */
+export function deriveAttestationEpsilon(requester: string): bigint {
+  return epsilonOf(KeyPurpose.Attestation, requester);
+}
+
+/**
+ * The epsilon scalar of one Midnight derivation string.
+ *
+ * @param purpose - The key purpose.
+ * @param fields - The purpose's fields, already colon-joined.
+ * @returns The epsilon scalar, in `[0, n)`.
+ */
+function epsilonOf(purpose: KeyPurpose, fields: string): bigint {
+  const derivationPath = `sig.network derivation:${String(SIGNET_DEFAULT_KEY_VERSION)}:${purpose}:${MIDNIGHT_CAIP2_ID}:${fields}`;
   // Reduce mod n before using: noble throws on scalars >= n, whereas the
   // server's scalar arithmetic reduces implicitly.
-  return BigInt(keccak256(toUtf8Bytes(fullPath))) % SECP256K1_ORDER;
+  return BigInt(keccak256(toUtf8Bytes(derivationPath))) % SECP256K1_ORDER;
 }
 
 /**
@@ -201,16 +219,10 @@ export function deriveEpsilon(requester: string, path: string): bigint {
  *
  * @param mpcSecp256k1PublicKey - The MPC root public key, any spelling
  *   `parseSecp256k1PublicKey` accepts.
- * @param requester - The normalised requester address.
- * @param path - The derivation path component.
+ * @param epsilon - The epsilon scalar, in `[0, n)`.
  * @returns The derived child public key.
  */
-function deriveChildKey(
-  mpcSecp256k1PublicKey: string,
-  requester: string,
-  path: string,
-): Secp256k1Point {
-  const epsilon = deriveEpsilon(requester, path);
+function deriveChildKey(mpcSecp256k1PublicKey: string, epsilon: bigint): Secp256k1Point {
   const rootPoint = parseSecp256k1PublicKeyToNoblePoint(mpcSecp256k1PublicKey);
   const childPoint =
     epsilon === 0n ? rootPoint : rootPoint.add(secp256k1.Point.BASE.multiply(epsilon));
@@ -220,8 +232,9 @@ function deriveChildKey(
 /**
  * Derive the MPC's respond-bidirectional RESPONSE key for one client
  * contract, public side: what the client pins via its `initialise` circuit
- * and what response verification checks against. See
- * {@link MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH} for the scheme.
+ * and what response verification checks against. It is the key the MPC
+ * calls the contract's attestation key, one per contract with no path
+ * ({@link deriveAttestationEpsilon}).
  *
  * @param mpcSecp256k1PublicKey - The MPC root secp256k1 public key, in any
  *   spelling `parseSecp256k1PublicKey` accepts (SEC1 hex or NEAR
@@ -236,8 +249,7 @@ export function deriveMidnightResponseKey(
 ): Secp256k1Point {
   return deriveChildKey(
     mpcSecp256k1PublicKey,
-    normaliseRequesterAddress(clientContractAddress),
-    MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
+    deriveAttestationEpsilon(normaliseRequesterAddress(clientContractAddress)),
   );
 }
 
@@ -261,10 +273,7 @@ export function deriveMidnightResponseSecretKey(
     throw new Error(`MPC root secret key must be 32 bytes, got ${String(mpcRootSecretKey.length)}`);
   }
   const root = bytesToBigintBE(mpcRootSecretKey);
-  const epsilon = deriveEpsilon(
-    normaliseRequesterAddress(clientContractAddress),
-    MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
-  );
+  const epsilon = deriveAttestationEpsilon(normaliseRequesterAddress(clientContractAddress));
   const child = (root + epsilon) % SECP256K1_ORDER;
   if (child === 0n) {
     throw new Error("derived response secret key is zero (invalid scalar)");
