@@ -96,7 +96,7 @@ const RESPONDER_CONTRACT_ADDRESS = "responder-contract-address";
  */
 const REQUEST: SignBidirectionalEvent = {
   sender: { bytes: new Uint8Array(32) },
-  keyVersion: 1n,
+  keyVersion: 2n,
   path: new Uint8Array(32),
   algo: MPCSignatureAlgorithm.ecdsa,
   signatureDest: MPCDestination.unused,

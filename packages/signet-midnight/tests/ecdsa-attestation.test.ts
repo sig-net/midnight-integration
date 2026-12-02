@@ -47,8 +47,8 @@ const bytes = (length: number, fill: number) => new Uint8Array(length).fill(fill
 
 // Fixed keypairs so every run (and the RFC 6979 deterministic signature) is
 // byte-for-byte reproducible. MPC_SECRET plays the MPC's response key (the
-// per-client-contract key derived from the contract address + the fixed
-// "midnight response key" path). The other is an imposter.
+// client contract's attestation key, derived from its address). The other is
+// an imposter.
 const MPC_SECRET = Uint8Array.from(
   Buffer.from("a3b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1", "hex"),
 );

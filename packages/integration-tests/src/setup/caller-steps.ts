@@ -7,7 +7,7 @@
 
 import { deployCaller } from "@midnight-integration/test-caller-contract";
 import { redactUrlQuery } from "@sig-net/midnight";
-import { getMidnightNodeConfig } from "@sig-net/midnight-contract-deploy";
+import { getMidnightNodeConfig, indexerWalletCacheChain } from "@sig-net/midnight-contract-deploy";
 
 import { requireEnv } from "../e2e-env.ts";
 import { logSkip } from "../output.ts";
@@ -17,13 +17,37 @@ import { explainDustSpendRejection, trustsPrebuiltZkKeys } from "./steps.ts";
 
 const MINUTE = 60_000;
 
+const INDEXED_GENESIS_TIMEOUT_MS = 3 * MINUTE;
+const INDEXED_GENESIS_POLL_MS = 2_000;
+
 /**
- * Assert the Midnight stack is reachable and the compact CLI is on PATH.
- * Checks no EVM endpoint here: the EVM steps (evm-steps.ts) check the local
- * anvil themselves.
+ * Wait until the indexer reports the genesis block, which a wallet anchors
+ * its cache to: an indexer that answers GraphQL can still be catching up
+ * with a node started moments ago.
+ *
+ * @param indexerUrl - The indexer's HTTP GraphQL endpoint.
+ * @throws {Error} If the indexer reports no genesis block within {@link INDEXED_GENESIS_TIMEOUT_MS}.
+ */
+async function waitForIndexedGenesis(indexerUrl: string): Promise<void> {
+  const chain = indexerWalletCacheChain(indexerUrl);
+  const deadline = Date.now() + INDEXED_GENESIS_TIMEOUT_MS;
+  while ((await chain.readBlock(0)) === undefined) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `indexer ${redactUrlQuery(indexerUrl)} reported no genesis block within ${String(INDEXED_GENESIS_TIMEOUT_MS / MINUTE)} minutes`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, INDEXED_GENESIS_POLL_MS));
+  }
+}
+
+/**
+ * Assert the Midnight stack is reachable, its indexer has indexed the
+ * genesis block, and the compact CLI is on PATH. Checks no EVM endpoint
+ * here: the EVM steps (evm-steps.ts) check the local anvil themselves.
  *
  * @param env - The suite's env accumulator.
- * @throws {Error} If a stack endpoint is unreachable or `compact` is missing.
+ * @throws {Error} If a stack endpoint is unreachable, the indexer reports no genesis block in time, or `compact` is missing.
  */
 export async function assertCallerEnvironment(env: NodeJS.ProcessEnv): Promise<void> {
   const nodeConfig = getMidnightNodeConfig(env);
@@ -31,6 +55,7 @@ export async function assertCallerEnvironment(env: NodeJS.ProcessEnv): Promise<v
   nodeHealthUrl.pathname = "/health";
   await assertHttpReachable("midnight node", nodeHealthUrl.href);
   await assertHttpReachable("indexer", nodeConfig.indexerUrl);
+  await waitForIndexedGenesis(nodeConfig.indexerUrl);
   await assertHttpReachable("proof server", nodeConfig.proofServerUrl);
   await assertCommandAvailable("compact", ["--version"]);
   console.log(
