@@ -661,8 +661,8 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
 });
 
 describe("Tron circuits (circuit/TS lockstep)", () => {
-  it("tronCaip2Id is tron:mainnet zero-padded to the executionDest width", () => {
-    expect(pureCircuits.tronCaip2Id()).toEqual(asciiPadded("tron:mainnet", EXECUTION_DEST_BYTES));
+  it("tronCaip2Id is tron:728126428 zero-padded to the executionDest width", () => {
+    expect(pureCircuits.tronCaip2Id()).toEqual(asciiPadded("tron:728126428", EXECUTION_DEST_BYTES));
   });
 
   it("tronAddress prefixes the EVM address with 0x41", () => {
@@ -825,7 +825,7 @@ describe("Tron circuits (circuit/TS lockstep)", () => {
   it("pins the probe contract's request id", () => {
     expect(
       bytesToHex(pureCircuits.calculateTronTriggerSmartContractRequestIdV1_1_0(TRON_RECORD)),
-    ).toBe("b8425af03222be68e9ced2b7dcb384aa7de1dd6312be7aa6d631f57cdecbff00");
+    ).toBe("72570ce67a36d0af75f0adbf566145c55abd9dfb256fa7d174bd4ba5bf917600");
   });
 
   it("the output schema is not part of the request id", () => {

@@ -215,7 +215,7 @@ describe(`Tron golden vectors (sig-net/mpc ${FIXTURE.mpcCommit})`, () => {
       "e387f99d546a394b96180956656c7800aae76b96ba459ed87919656a34d33400",
     );
     expect(REQUESTS[0]?.requestId).toBe(
-      "e74c66064dc639e473b095dfcf76eba53297df9b580868b14c382e0e2a901a00",
+      "3955fd826eb0e9562e2aa4c47be463dc46492aaa8b32f0419edd30bd95942300",
     );
   });
 
@@ -246,7 +246,7 @@ describe(`Tron golden vectors (sig-net/mpc ${FIXTURE.mpcCommit})`, () => {
     expect(descriptor.toValue(decoded).map(bytesToHex)).toEqual(FIXTURE.compiledCell.atoms);
     expect(bytesToHex(calculateRequestId(decoded))).toBe(FIXTURE.compiledCell.requestId);
     expect(FIXTURE.compiledCell.requestId).toBe(
-      "e74c66064dc639e473b095dfcf76eba53297df9b580868b14c382e0e2a901a00",
+      "3955fd826eb0e9562e2aa4c47be463dc46492aaa8b32f0419edd30bd95942300",
     );
   });
 
@@ -301,7 +301,7 @@ describe(`Tron golden vectors (sig-net/mpc ${FIXTURE.mpcCommit})`, () => {
       bytesToHex(TEST_CALLER_RECORD.outputDeserializationSchema),
     );
     expect(request.respondSerializationSchema).toBe("");
-    expect(request.caip2Id).toBe("tron:mainnet");
+    expect(request.caip2Id).toBe("tron:728126428");
   });
 
   it("covers a true, a false, a reverted and an unreadable receipt", () => {
