@@ -684,7 +684,7 @@ module Signet {
   }
 
   export pure circuit tronCaip2Id(): Bytes<64> {
-    return pad(64, "tron:mainnet");
+    return pad(64, "tron:728126428");
   }
 
   export pure circuit tronAddress(evmAddress: Bytes<20>): Bytes<21> {
