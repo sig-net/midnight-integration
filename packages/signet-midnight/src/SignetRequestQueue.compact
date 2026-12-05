@@ -1,0 +1,305 @@
+// =======================================================================================================
+// Signet request queue: the stateful half of a client contract's sign bidirectional integration.
+// =======================================================================================================
+//
+//  A client contract imports this module ONCE. It holds the Signet configuration (the signer to
+//  notify, the MPC response key), the four buffers every request and attestation moves through,
+//  and the two values only the flush touches: globalLastSeen and contractAccountNonce.
+//
+//  Usage:
+//   export enum Action { deposit, withdraw }
+//   import "@sig-net/midnight/src/SignetRequestQueue"<Action>;
+//
+//  CRITICAL: a module instance is identified by its import string and generic arguments. Import
+//  this module as "@sig-net/midnight/src/SignetRequestQueue", the string SignetQueuedEvmRequests
+//  imports it by, or the contract compiles with two disconnected queues.
+//
+//  Every request runs the same six steps: enqueue, flush the request, send, queue the attestation,
+//  flush the attestation, settle. Contention: apart from configure, flush is the ONLY circuit that
+//  reads or writes globalLastSeen and contractAccountNonce. Every other circuit writes only entries
+//  keyed by its own request, so calls on different requests never conflict with each other or with
+//  a flush.
+//
+//  Action is the client contract's own enum of request kinds. Keep at least two variants: a
+//  one-variant enum in a hashed struct compiles to a field element the ledger parses as zero
+//  bytes, and proofs then fail the proof server's alignment check.
+
+module SignetRequestQueue<Action> {
+  import CompactStandardLibrary;
+  import "@sig-net/midnight/src/Signet";
+
+  // ---- Configuration ---------------------------------------------------------------------------------
+
+  // The Signet signer notifySigner cross-contract calls.
+  export sealed ledger signetSigner: SignetSigner;
+
+  // Verifies every attestation (the signet responder emits MPC posts unverified).
+  export ledger mpcResponseKey: Secp256k1Point;
+  export ledger mpcKeyVersion: Uint<8>;
+
+  // The target-chain height configure set, raised to the highest block height of any attestation
+  // the flush has folded.
+  export ledger globalLastSeen: Uint<64>;
+
+  // The next nonce of the contract's own target-chain account. Starts at 0: each deployment
+  // derives a fresh account from its own contract address.
+  export ledger contractAccountNonce: Uint<64>;
+
+  // Constructor only: signetSigner is sealed.
+  export circuit setSignetSigner(signer: SignetSigner): [] {
+    signetSigner = disclose(signer);
+  }
+
+  // The client contract gates this circuit: it sets the key every attestation is verified with.
+  export circuit configure(responseKey: Secp256k1Point, keyVersion: Uint<8>, lastSeen: Uint<64>): [] {
+    assert(keyVersion == 1, "keyVersion must be 1");
+    // A proof over the identity point cannot be built (see verifyRespondBidirectionalAttestationV1).
+    assert(responseKey != default<Secp256k1Point>, "Response key cannot be the identity point");
+    mpcResponseKey = disclose(responseKey);
+    mpcKeyVersion = disclose(keyVersion);
+    globalLastSeen = disclose(lastSeen);
+  }
+
+  // ---- Buffers ---------------------------------------------------------------------------------------
+
+  // Everything the flush needs of a request, at one size for every action: the action's own
+  // arguments live with the action under inIndex, and argsHash commits to them.
+  export struct RequestBufferEntry {
+    action: Action;
+    // false: nonce is set at enqueue and taken verbatim. true: the contract's own account
+    // signs, and the flush overwrites nonce with contractAccountNonce.
+    useNextContractAccountNonce: Boolean;
+    nonce: Uint<64>;
+    // The index of the entry in inputRequestBuffer, public already.
+    inIndex: Uint<64>;
+    // ownershipCommitment(inIndex, ownerSecretKey), proven at settle.
+    commitment: Bytes<32>;
+    argsHash: Bytes<32>;
+  }
+
+  export struct OutputRequestEntry {
+    entry: RequestBufferEntry;
+    // globalLastSeen when the flush moved the entry: every attestation settling it must come
+    // from a strictly higher block.
+    lastSeen: Uint<64>;
+  }
+
+  // A verified attestation, stored under its request id. The signature covers the output's width
+  // and hash, so the record keeps those and no output: one queue circuit serves every output
+  // width, and the settling circuit re-supplies the output and checks it with requireAttestedOutput.
+  export struct AttestationRecord {
+    blockHeight: Uint<64>;
+    outputKind: OutputKind;
+    serializedOutputLength: Uint<64>;
+    outputHash: Bytes<32>;
+  }
+
+  export ledger inputRequestBuffer: Map<Uint<64>, RequestBufferEntry>;
+  export ledger outputRequestBuffer: Map<Bytes<32>, OutputRequestEntry>;
+  export ledger inputAttestationBuffer: Map<RequestId, AttestationRecord>;
+  export ledger outputAttestationBuffer: Map<RequestId, AttestationRecord>;
+
+  // Request id -> the outputRequestBuffer index it was sent from.
+  export ledger evictionMap: Map<RequestId, Bytes<32>>;
+
+  // Pinned into every buffered request and proven at settle. Before a fork that changes
+  // transientHash, every open request must be settled.
+  export pure circuit ownershipCommitment(inIndex: Uint<64>, ownerSecretKey: Bytes<32>): Bytes<32> {
+    return upgradeFromTransient(transientHash<[Bytes<32>, Uint<64>, Bytes<32>]>([
+      ownerSecretKey,
+      inIndex,
+      pad(32, "signet:queue:owner")
+    ]));
+  }
+
+  // The outputRequestBuffer index: the nonce and the args hash, which together fix the target
+  // transaction, and NOT the commitment. Identical requests therefore share an index, so the
+  // second cannot be flushed until the first is settled, by which point the first one's
+  // attestation height is folded into globalLastSeen and bounds the second one's lastSeen.
+  // A fork that changes transientHash re-indexes twins across it: drain open requests first.
+  export pure circuit requestIndex(entry: RequestBufferEntry): Bytes<32> {
+    return upgradeFromTransient(transientHash<[Bytes<32>, Uint<64>, Bytes<32>]>([
+      pad(32, "signet:queue:index"),
+      entry.nonce,
+      entry.argsHash
+    ]));
+  }
+
+  // ---- Step 1: enqueue -------------------------------------------------------------------------------
+
+  // inIndex is caller-chosen and must be fresh and random, else no unlinkability is guaranteed.
+  // argsHash must carry a domain no other action uses: it stands in for the action in requestIndex.
+  export circuit enqueue(
+    inIndex: Uint<64>,
+    action: Action,
+    useNextContractAccountNonce: Boolean,
+    nonce: Uint<64>,
+    ownerSecretKey: Bytes<32>,
+    argsHash: Bytes<32>
+  ): [] {
+    const disclosedIndex = disclose(inIndex);
+    assert(!inputRequestBuffer.member(disclosedIndex), "Index already in use");
+    inputRequestBuffer.insert(disclosedIndex, disclose(RequestBufferEntry {
+      action: action,
+      useNextContractAccountNonce: useNextContractAccountNonce,
+      nonce: nonce,
+      inIndex: inIndex,
+      commitment: ownershipCommitment(inIndex, ownerSecretKey),
+      argsHash: argsHash,
+    }));
+  }
+
+  // ---- Steps 2 and 5: flush --------------------------------------------------------------------------
+
+  export enum FlushChannel { empty, request, attestation }
+
+  export struct FlushSlot {
+    channel: FlushChannel;
+    inIndex: Uint<64>;       // read when channel == request
+    requestId: RequestId;    // read when channel == attestation
+  }
+
+  // Slots run in order: a request slot sees the heights of the attestation slots before it.
+  // The client contract exports this at the width it chooses, permissionless.
+  export circuit flush<#width>(slots: Vector<width, FlushSlot>): [] {
+    for (const slot of slots) {
+      const disclosedSlot = disclose(slot);
+      if (disclosedSlot.channel == FlushChannel.request) {
+        flushRequest(disclosedSlot.inIndex);
+      } else if (disclosedSlot.channel == FlushChannel.attestation) {
+        flushAttestation(disclosedSlot.requestId);
+      }
+    }
+  }
+
+  // A slot naming an index that is not queued fails the flush, and so does one whose twin (same
+  // requestIndex) is still open. A contract-signed entry takes contractAccountNonce as its nonce
+  // and advances it. A failed flush commits nothing, so no nonce is lost.
+  circuit flushRequest(inIndex: Uint<64>): [] {
+    assert(inputRequestBuffer.member(inIndex), "Request not queued");
+    const queued = inputRequestBuffer.lookup(inIndex);
+    const entry = queued.useNextContractAccountNonce
+      ? RequestBufferEntry { ...queued, nonce: contractAccountNonce }
+      : queued;
+    if (queued.useNextContractAccountNonce) {
+      contractAccountNonce = (contractAccountNonce + 1) as Uint<64>;
+    }
+    const outIndex = requestIndex(entry);
+    assert(!outputRequestBuffer.member(outIndex), "Identical request open");
+    inputRequestBuffer.remove(inIndex);
+    outputRequestBuffer.insert(outIndex, OutputRequestEntry {
+      entry: entry,
+      lastSeen: globalLastSeen,
+    });
+  }
+
+  // A slot naming a request id with no queued attestation fails the flush.
+  circuit flushAttestation(requestId: RequestId): [] {
+    assert(inputAttestationBuffer.member(requestId), "Attestation not queued");
+    const record = inputAttestationBuffer.lookup(requestId);
+    inputAttestationBuffer.remove(requestId);
+    globalLastSeen = record.blockHeight > globalLastSeen
+      ? record.blockHeight
+      : globalLastSeen;
+    outputAttestationBuffer.insert(requestId, record);
+  }
+
+  // ---- Step 3: send ----------------------------------------------------------------------------------
+
+  // The flushed entry a send circuit builds its request from.
+  export circuit flushedEntry(outIndex: Bytes<32>, action: Action): RequestBufferEntry {
+    const disclosedIndex = disclose(outIndex);
+    assert(outputRequestBuffer.member(disclosedIndex), "Request not flushed");
+    const entry = outputRequestBuffer.lookup(disclosedIndex).entry;
+    assert(entry.action == action, "Wrong action");
+    return entry;
+  }
+
+  // Records which flushed entry requestId was sent from and notifies the MPC. The caller has
+  // stored the request in the map the notification points at.
+  export circuit notifySigner(
+    requestId: RequestId,
+    outIndex: Bytes<32>,
+    notification: SignBidirectionalEventNotification
+  ): [] {
+    evictionMap.insert(disclose(requestId), disclose(outIndex));
+    signetSigner.signBidirectional(disclose(requestId), disclose(notification));
+  }
+
+  // ---- Step 4: queue the attestation -----------------------------------------------------------------
+
+  // Queues an attestation for the flush once its signature verifies against the MPC response
+  // key. The client contract exports this, permissionless.
+  export circuit queueAttestation(respondBidirectionalEvent: RespondBidirectionalEventV1): [] {
+    const attestation = disclose(respondBidirectionalEvent);
+    assert(
+      verifyRespondBidirectionalAttestationV1(attestation, mpcResponseKey),
+      "Invalid attestation signature"
+    );
+    const requestId = attestation.requestId;
+    assert(evictionMap.member(requestId), "Request not sent");
+    const outIndex = evictionMap.lookup(requestId);
+    assert(outputRequestBuffer.member(outIndex), "Request not open");
+    const out = outputRequestBuffer.lookup(outIndex);
+    assert(attestation.blockHeight > out.lastSeen, "Stale attestation");
+    assert(!inputAttestationBuffer.member(requestId), "Attestation already queued");
+    assert(!outputAttestationBuffer.member(requestId), "Attestation already flushed");
+    inputAttestationBuffer.insert(requestId, AttestationRecord {
+      blockHeight: attestation.blockHeight,
+      outputKind: attestation.outputKind,
+      serializedOutputLength: attestation.serializedOutputLength,
+      outputHash: attestation.outputHash,
+    });
+  }
+
+  // ---- Step 6: settle --------------------------------------------------------------------------------
+
+  // Consumes the open request and the flushed attestation that settles it. The height check is
+  // the absolute safety bound: the attestation's block must be strictly above every height the
+  // queue had folded when it flushed the request.
+  export circuit settleRequest(
+    requestId: RequestId,
+    action: Action,
+    ownerSecretKey: Bytes<32>
+  ): [RequestBufferEntry, AttestationRecord] {
+    const disclosedId = disclose(requestId);
+    assert(evictionMap.member(disclosedId), "Request not sent");
+    const outIndex = evictionMap.lookup(disclosedId);
+    assert(outputRequestBuffer.member(outIndex), "Request not open");
+    const out = outputRequestBuffer.lookup(outIndex);
+    assert(out.entry.action == action, "Wrong action");
+
+    assert(outputAttestationBuffer.member(disclosedId), "Attestation not flushed");
+    const record = outputAttestationBuffer.lookup(disclosedId);
+    assert(record.blockHeight > out.lastSeen, "Stale attestation");
+
+    assert(
+      disclose(out.entry.commitment == ownershipCommitment(out.entry.inIndex, ownerSecretKey)),
+      "Not the requester"
+    );
+
+    evictionMap.remove(disclosedId);
+    outputAttestationBuffer.remove(disclosedId);
+    outputRequestBuffer.remove(outIndex);
+    return [out.entry, record];
+  }
+
+  // Aborts unless serializedOutput is the output a settled record attests.
+  export circuit requireAttestedOutput<#serializedOutputLength>(
+    record: AttestationRecord,
+    serializedOutput: Bytes<serializedOutputLength>
+  ): [] {
+    assert(
+      disclose(verifyAttestedOutputV1<serializedOutputLength>(
+        serializedOutput, record.serializedOutputLength, record.outputHash
+      )),
+      "Output does not match the attestation"
+    );
+  }
+
+  // The outcomes after which the requested transaction moved nothing: it reverted (failed) or
+  // can never be included (unviable).
+  export pure circuit outcomeRefunds(outputKind: OutputKind): Boolean {
+    return outputKind == OutputKind.failed || outputKind == OutputKind.unviable;
+  }
+}

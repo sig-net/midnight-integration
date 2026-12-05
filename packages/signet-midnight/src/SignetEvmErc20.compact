@@ -1,0 +1,42 @@
+// =======================================================================================================
+// Signet ERC20 calldata: the EvmCalldata of the ERC20 calls client contracts request most, and the
+// output they return.
+// =======================================================================================================
+//
+//  Usage:
+//   import "@sig-net/midnight/src/SignetEvmErc20";
+
+module SignetEvmErc20 {
+  import CompactStandardLibrary;
+  import "@sig-net/midnight/src/Signet";
+
+  // The ABI output schema of an ERC20 transfer or approve, its bool return. The MPC attests the
+  // decoded bool Borsh-serialised: one byte, which Erc20BoolOutput mirrors.
+  export pure circuit erc20BoolOutputSchema(): Bytes<34> {
+    return "[{\"name\":\"success\",\"type\":\"bool\"}]" as Bytes<34>;
+  }
+
+  // The Compact mirror of erc20BoolOutputSchema(): deserialize<Erc20BoolOutput, 1> reads the
+  // attested output.
+  export struct Erc20BoolOutput {
+    success: Boolean;
+  }
+
+  // transfer(address,uint256)
+  export pure circuit erc20TransferCalldata(recipient: Bytes<20>, amount: Uint<128>): EvmCalldata<2> {
+    return EvmCalldata<2> {
+      selector: Bytes [0xa9, 0x05, 0x9c, 0xbb],
+      noWords: 2 as Uint<16>,
+      words: [evmAddressAbiWord(recipient), numericAbiWord(amount)]
+    };
+  }
+
+  // approve(address,uint256)
+  export pure circuit erc20ApproveCalldata(spender: Bytes<20>, allowance: Uint<128>): EvmCalldata<2> {
+    return EvmCalldata<2> {
+      selector: Bytes [0x09, 0x5e, 0xa7, 0xb3],
+      noWords: 2 as Uint<16>,
+      words: [evmAddressAbiWord(spender), numericAbiWord(allowance)]
+    };
+  }
+}

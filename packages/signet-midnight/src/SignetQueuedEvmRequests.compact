@@ -1,0 +1,165 @@
+// =======================================================================================================
+// Signet queued EVM requests: one kind of EVM type-2 request a client contract makes through the
+// Signet request queue, with the state that kind needs.
+// =======================================================================================================
+//
+//  A client contract imports this module once PER ACTION, each import under its own prefix. An
+//  instance holds the action's SignBidirectionalEventMapV1 (the map the MPC reads) and the
+//  arguments of every request of that action in flight, and drives the shared SignetRequestQueue.
+//
+//  Usage:
+//   export enum Action { deposit, withdraw }
+//   import "@sig-net/midnight/src/SignetRequestQueue"<Action>;
+//   import "@sig-net/midnight/src/SignetQueuedEvmRequests"<Action, DepositArgs, 2, 34, 2, 2, 5, 0, 0>
+//     prefix Deposit_;
+//   import "@sig-net/midnight/src/SignetQueuedEvmRequests"<Action, WithdrawArgs, 2, 34, 2, 2, 7, 0, 0>
+//     prefix Withdraw_;
+//
+//  Generic parameters:
+//   - Action: the client contract's enum of request kinds, the one SignetRequestQueue is imported with.
+//   - Args: the action's own arguments, stored from start to settle and committed to by the queue entry.
+//   - maxCalldataWords: capacity of the request's EvmCalldata.
+//   - lenOutputSchema: byte width of the action's ABI output schema.
+//   - requestsPathDepth, requestsPath0..3: the position of THIS instance's `requests` map in the
+//     compiled contract's ledger tree, as constructSignBidirectionalEventNotificationV1 takes it.
+//     Read it from managed/<contract>/compiler/contract-info.json after compiling: the path is
+//     this instance's `requests` entry's "index". Unused entries are 0.
+//
+//  A module instance is identified by its import string and generic arguments, and the path makes
+//  every instance's arguments distinct: two imports that name the same path are one instance.
+
+module SignetQueuedEvmRequests<
+  Action,
+  Args,
+  #maxCalldataWords,
+  #lenOutputSchema,
+  #requestsPathDepth,
+  #requestsPath0,
+  #requestsPath1,
+  #requestsPath2,
+  #requestsPath3
+> {
+  import CompactStandardLibrary;
+  import "@sig-net/midnight/src/Signet";
+  import "@sig-net/midnight/src/SignetRequestQueue"<Action> prefix Queue_;
+
+  // The requests of this action the MPC has been notified of, from send to settle.
+  export ledger requests: SignBidirectionalEventMapV1<EvmType2TxParams<maxCalldataWords, 0, 0>, lenOutputSchema>;
+
+  // inIndex -> the arguments of the request queued under it, from start to settle.
+  export ledger args: Map<Uint<64>, Args>;
+
+  // The action is hashed beside the arguments: it is the domain that keeps two actions' identical
+  // arguments from sharing a request index.
+  circuit argsHash(action: Action, requestArgs: Args): Bytes<32> {
+    return upgradeFromTransient(transientHash<[Bytes<32>, Action, Args]>([
+      pad(32, "signet:queued:evm:args"),
+      action,
+      requestArgs
+    ]));
+  }
+
+  // Step 1. Stores the arguments and queues the request under inIndex, a caller-chosen random
+  // index. useNextContractAccountNonce selects the signing account's nonce: true for the
+  // contract's own account (the flush assigns it, and nonce is ignored), false for an account
+  // whose nonce the caller names. requestArgs becomes public.
+  export circuit start(
+    inIndex: Uint<64>,
+    action: Action,
+    useNextContractAccountNonce: Boolean,
+    nonce: Uint<64>,
+    ownerSecretKey: Bytes<32>,
+    requestArgs: Args
+  ): [] {
+    const disclosedIndex = disclose(inIndex);
+    const disclosedArgs = disclose(requestArgs);
+    assert(!args.member(disclosedIndex), "Index already in use");
+    args.insert(disclosedIndex, disclosedArgs);
+    Queue_enqueue(
+      inIndex,
+      action,
+      useNextContractAccountNonce,
+      useNextContractAccountNonce ? 0 as Uint<64> : nonce,
+      ownerSecretKey,
+      argsHash(action, disclosedArgs)
+    );
+  }
+
+  // The nonce and arguments of a flushed request, for the send circuit to build its transaction from.
+  export circuit flushed(outIndex: Bytes<32>, action: Action): [Uint<64>, Args] {
+    const entry = Queue_flushedEntry(outIndex, action);
+    return [entry.nonce, args.lookup(entry.inIndex)];
+  }
+
+  // Step 3. Records the SignBidirectionalEvent of the flushed request and notifies the MPC.
+  // nonce is the one `flushed` returned for outIndex. Safe to leave permissionless when the
+  // flushed entry and its arguments fix every byte of the transaction: a second send then names
+  // the same request id and is refused.
+  export circuit sendRequest(
+    outIndex: Bytes<32>,
+    nonce: Uint<64>,
+    keyPath: Bytes<32>,
+    chainId: Uint<64>,
+    gas: EvmType2GasParams,
+    to: Bytes<20>,
+    value: Uint<128>,
+    calldata: Maybe<EvmCalldata<maxCalldataWords>>,
+    outputDeserializationSchema: Bytes<lenOutputSchema>
+  ): RequestId {
+    const txParams = EvmType2TxParams<maxCalldataWords, 0, 0> {
+      chainId: chainId,
+      nonce: nonce,
+      maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
+      maxFeePerGas: gas.maxFeePerGas,
+      gasLimit: gas.gasLimit,
+      to: to,
+      value: value,
+      calldata: calldata,
+      accessListEntryCount: 0,
+      accessList: []
+    };
+    const request = disclose(constructSignBidirectionalEventV1<EvmType2TxParams<maxCalldataWords, 0, 0>, lenOutputSchema>(
+      Queue_mpcKeyVersion, kernel.self(), keyPath,
+      MPCSignatureAlgorithm.ecdsa, TxParamType.evmType2, txParams, ethereumCaip2Id(),
+      MPCDestination.unused, pad(64, ""), outputDeserializationSchema
+    ));
+    const requestId = calculateEvmType2RequestIdV1<maxCalldataWords, 0, 0, lenOutputSchema>(request);
+    assert(!requests.member(requestId), "Request already sent");
+    requests.insert(requestId, request);
+    Queue_notifySigner(
+      requestId,
+      outIndex,
+      constructSignBidirectionalEventNotificationV1(
+        kernel.self(),
+        requestsPathDepth as Uint<8>,
+        [requestsPath0 as Uint<8>, requestsPath1 as Uint<8>, requestsPath2 as Uint<8>, requestsPath3 as Uint<8>]
+      )
+    );
+    return requestId;
+  }
+
+  // Step 6. Settles the request on any verdict: consumes its queue entry, attestation, event and
+  // arguments, and returns the arguments with the attestation record. The caller checks the
+  // output it consumes against the record with Queue's requireAttestedOutput.
+  export circuit settle(
+    requestId: RequestId,
+    action: Action,
+    ownerSecretKey: Bytes<32>
+  ): [Args, Queue_AttestationRecord] {
+    const disclosedId = disclose(requestId);
+    const settled = Queue_settleRequest(disclosedId, action, ownerSecretKey);
+    const inIndex = settled[0].inIndex;
+    const requestArgs = args.lookup(inIndex);
+    args.remove(inIndex);
+    assert(requests.member(disclosedId), "Request event missing");
+    requests.remove(disclosedId);
+    return [requestArgs, settled[1]];
+  }
+
+  // The nonce a sent request's transaction holds.
+  export circuit sentNonce(requestId: RequestId): Uint<64> {
+    const disclosedId = disclose(requestId);
+    assert(requests.member(disclosedId), "Request not sent");
+    return requests.lookup(disclosedId).txParams.nonce;
+  }
+}

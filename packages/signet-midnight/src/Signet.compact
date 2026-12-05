@@ -572,6 +572,14 @@ module Signet {
     words: Vector<maxWords, Bytes<32>>; // canonical ABI words (big-endian)
   }
 
+  // The EIP-1559 fee envelope of an EVM type-2 transaction: the three EvmType2TxParams
+  // fields a client contract fixes together when it starts a request.
+  export struct EvmType2GasParams {
+    gasLimit: Uint<64>;
+    maxFeePerGas: Uint<128>;        // wei
+    maxPriorityFeePerGas: Uint<128>; // wei
+  }
+
   // Digest of an EvmType2TxParams over the bytes that reach the signed transaction:
   // the scalar fields, then the calldata words, access-list entries and storage keys
   // up to their declared counts, each count hashed beside its entries so the encoding
