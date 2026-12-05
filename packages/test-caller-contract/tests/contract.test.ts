@@ -5,8 +5,6 @@
 
 import {
   type CircuitContext,
-  ContractOperation,
-  type ContractState,
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
@@ -39,7 +37,12 @@ import {
   toSignBidirectionalEventIndex,
   TxParamType,
 } from "@sig-net/midnight";
-import { attestRespondBidirectional, secp256k1PublicKeyOf } from "@sig-net/midnight/testing";
+import {
+  attestRespondBidirectional,
+  readVerifierKeys,
+  secp256k1PublicKeyOf,
+  soleCalleeCrossContract,
+} from "@sig-net/midnight/testing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -55,7 +58,6 @@ import {
 // (see signetCrossContract) to execute that path.
 import * as SignetSigner from "../src/managed/SignetSigner/contract/index.js";
 import { createCallerPrivateState } from "../src/witnesses.ts";
-import { readVerifierKeys } from "./verifier-keys.ts";
 
 /**
  * The single request id in a freshly-submitted caller's index. The `size`
@@ -144,41 +146,22 @@ const SIGNET_SIGNER_REF = {
 };
 const BLOCK_HASH = "0".repeat(64);
 
-const SIGNET_VERIFIER_KEYS = readVerifierKeys(
-  SignetSigner.circuitSignatures,
-  new URL("../src/managed/SignetSigner/keys/", import.meta.url),
-  "yarn compile:signet-signer:zk",
-);
-
-/**
- * The signet signer's deployed state as a cross-contract callee: its
- * initial state carrying the real verifier keys, which the runtime matches
- * against the callee module's `expectedVk`.
- *
- * @returns The signet signer's state with every operation's verifier key set.
- */
-async function deployedSignetState(): Promise<ContractState> {
-  const signet = new SignetSigner.Contract({});
-  const { currentContractState } = await signet.initialState(
-    createConstructorContext(undefined, CPK),
-  );
-  for (const [circuitId, verifierKey] of SIGNET_VERIFIER_KEYS) {
-    const operation = new ContractOperation();
-    operation.verifierKey = verifierKey;
-    currentContractState.setOperation(circuitId, operation);
-  }
-  return currentContractState;
-}
-
 /**
  * How the simulator reaches the signet signer from submitSignatureRequest
  * in-process (no node/indexer). Every address resolves to the signet
  * contract: the caller only calls the single sealed signet signer.
  */
-const signetCrossContract = {
-  stateProvider: { getContractState: deployedSignetState },
-  moduleProvider: { resolve: () => () => Promise.resolve(SignetSigner) },
-};
+const signetCrossContract = soleCalleeCrossContract(
+  SignetSigner,
+  async () =>
+    (await new SignetSigner.Contract({}).initialState(createConstructorContext(undefined, CPK)))
+      .currentContractState,
+  readVerifierKeys(
+    SignetSigner.circuitSignatures,
+    new URL("../src/managed/SignetSigner/keys/", import.meta.url),
+    "yarn compile:signet-signer:zk",
+  ),
+);
 
 // The simulated caller's own contract address: kernel.self() inside the
 // circuits, and therefore the request's sender field.

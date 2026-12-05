@@ -3,12 +3,12 @@
 // transaction. No network, no wallet, no proof server, but attaching the
 // verifier keys needs `yarn compile:test-caller-contract:zk` output.
 
+import { readVerifierKeys } from "@sig-net/midnight/testing";
 import { buildDeployTransaction } from "@sig-net/midnight-contract-deploy";
 import { describe, expect, it } from "vitest";
 
 import { callerCompiledContract, createCallerPrivateState, pureCircuits } from "../src/index.ts";
 import { circuitSignatures } from "../src/managed/test-caller-contract/contract/index.js";
-import { readVerifierKeys } from "./verifier-keys.ts";
 
 readVerifierKeys(
   circuitSignatures,
