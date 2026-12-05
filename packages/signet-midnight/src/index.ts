@@ -52,6 +52,7 @@ export {
   signBidirectionalEventToUnsignedEvmTransaction,
 } from "./signet-evtype2tx-requests.ts";
 export { calculateRequestId } from "./signet-request-id.ts";
+export * from "./signet-request-queue.ts";
 export * from "./signet-request-response-reader.ts";
 export {
   type ContractAddress,
