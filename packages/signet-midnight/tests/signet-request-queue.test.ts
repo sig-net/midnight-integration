@@ -11,13 +11,13 @@ import {
   movableFlushItems,
   newInputIndex,
   queuedRequestIndex,
-  type RequestIdHex,
-  requestIdHex,
+  type RequestId,
   type SignetAttestationRecord,
   type SignetLedgerMap,
   type SignetOutputRequestEntry,
   type SignetRequestBufferEntry,
   type SignetRequestQueueLedger,
+  type SignetRequestQueuePureCircuits,
 } from "../src/index.ts";
 
 // Stand-ins for a client contract's compiled enums.
@@ -33,9 +33,10 @@ enum FlushChannel {
 
 const bytes = (length: number, fill: number): Uint8Array => new Uint8Array(length).fill(fill);
 
-// A stand-in for the compiled requestIndex circuit: entries with equal args hashes are twins.
-const requestIndexByArgsHash = (entry: SignetRequestBufferEntry<Action>): Uint8Array =>
-  entry.argsHash;
+// A stand-in for the compiled pure circuits: entries with equal args hashes are twins.
+const PURE_CIRCUITS: SignetRequestQueuePureCircuits<Action> = {
+  requestIndex: (entry) => entry.argsHash,
+};
 
 const CALLER_SIGNED: SignetRequestBufferEntry<Action> = {
   action: Action.deposit,
@@ -59,8 +60,8 @@ const ATTESTATION: SignetAttestationRecord = {
   serializedOutputLength: 1n,
   outputHash: bytes(32, 0xee),
 };
-const REQUEST_ID_A = requestIdHex(bytes(32, 0x0a));
-const REQUEST_ID_B = requestIdHex(bytes(32, 0x0b));
+const REQUEST_ID_A: RequestId = bytes(32, 0x0a);
+const REQUEST_ID_B: RequestId = bytes(32, 0x0b);
 
 // ---- Harness ----
 
@@ -85,18 +86,16 @@ const ledgerMap = <K extends bigint | Uint8Array, V>(
 const queueLedger = (
   queued: readonly SignetRequestBufferEntry<Action>[],
   open: readonly SignetRequestBufferEntry<Action>[],
-  attestations: readonly RequestIdHex[],
+  attestations: readonly RequestId[],
 ): SignetRequestQueueLedger<Action> => ({
   inputRequestBuffer: ledgerMap(queued.map((entry) => [entry.inIndex, entry] as const)),
   outputRequestBuffer: ledgerMap(
     open.map((entry): readonly [Uint8Array, SignetOutputRequestEntry<Action>] => [
-      requestIndexByArgsHash(entry),
+      entry.argsHash,
       { entry, lastSeen: 100n },
     ]),
   ),
-  inputAttestationBuffer: ledgerMap(
-    attestations.map((id) => [Uint8Array.from(Buffer.from(id, "hex")), ATTESTATION] as const),
-  ),
+  inputAttestationBuffer: ledgerMap(attestations.map((id) => [id, ATTESTATION] as const)),
 });
 
 // ---- Tests ----
@@ -106,8 +105,8 @@ describe("flushSlots", () => {
     expect(
       flushSlots(4, FlushChannel, { inIndexes: [5n], requestIds: [REQUEST_ID_A, REQUEST_ID_B] }),
     ).toEqual([
-      { channel: FlushChannel.attestation, inIndex: 0n, requestId: bytes(32, 0x0a) },
-      { channel: FlushChannel.attestation, inIndex: 0n, requestId: bytes(32, 0x0b) },
+      { channel: FlushChannel.attestation, inIndex: 0n, requestId: REQUEST_ID_A },
+      { channel: FlushChannel.attestation, inIndex: 0n, requestId: REQUEST_ID_B },
       { channel: FlushChannel.request, inIndex: 5n, requestId: new Uint8Array(32) },
       { channel: FlushChannel.empty, inIndex: 0n, requestId: new Uint8Array(32) },
     ]);
@@ -132,9 +131,9 @@ describe("newInputIndex", () => {
 
 describe("queuedRequestIndex", () => {
   it("is requestIndex of the queued caller-signed entry", () => {
-    expect(
-      queuedRequestIndex(queueLedger([CALLER_SIGNED], [], []), 1n, requestIndexByArgsHash),
-    ).toEqual(CALLER_SIGNED.argsHash);
+    expect(queuedRequestIndex(queueLedger([CALLER_SIGNED], [], []), 1n, PURE_CIRCUITS)).toEqual(
+      CALLER_SIGNED.argsHash,
+    );
   });
 
   it.each([
@@ -153,7 +152,7 @@ describe("queuedRequestIndex", () => {
       queuedRequestIndex(
         queueLedger([CALLER_SIGNED, CONTRACT_SIGNED], [], []),
         inIndex,
-        requestIndexByArgsHash,
+        PURE_CIRCUITS,
       ),
     ).toThrow(error);
   });
@@ -226,6 +225,6 @@ describe("movableFlushItems", () => {
       expected: { inIndexes: [2n, 3n], requestIds: [] },
     },
   ])("$name", ({ ledger, width, first, expected }) => {
-    expect(movableFlushItems(ledger, width, requestIndexByArgsHash, first)).toEqual(expected);
+    expect(movableFlushItems(ledger, width, PURE_CIRCUITS, first)).toEqual(expected);
   });
 });

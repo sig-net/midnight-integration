@@ -102,6 +102,9 @@ module SignetRequestQueue<Action> {
   // Request id -> the outputRequestBuffer index it was sent from.
   export ledger evictionMap: Map<RequestId, Bytes<32>>;
 
+  // outputRequestBuffer index -> the request id sent from it: one send per flushed entry.
+  export ledger sentRequestIds: Map<Bytes<32>, RequestId>;
+
   // Pinned into every buffered request and proven at settle. Before a fork that changes
   // transientHash, every open request must be settled.
   export pure circuit ownershipCommitment(inIndex: Uint<64>, ownerSecretKey: Bytes<32>): Bytes<32> {
@@ -215,15 +218,20 @@ module SignetRequestQueue<Action> {
     return entry;
   }
 
-  // Records which flushed entry requestId was sent from and notifies the MPC. The caller has
-  // stored the request in the map the notification points at.
+  // Records requestId as the one request sent from the flushed entry at outIndex and notifies the
+  // MPC. The caller stores the request in the map the notification points at.
   export circuit notifySigner(
     requestId: RequestId,
     outIndex: Bytes<32>,
     notification: SignBidirectionalEventNotification
   ): [] {
-    evictionMap.insert(disclose(requestId), disclose(outIndex));
-    signetSigner.signBidirectional(disclose(requestId), disclose(notification));
+    const disclosedId = disclose(requestId);
+    const disclosedIndex = disclose(outIndex);
+    assert(outputRequestBuffer.member(disclosedIndex), "Request not flushed");
+    assert(!sentRequestIds.member(disclosedIndex), "Request already sent");
+    sentRequestIds.insert(disclosedIndex, disclosedId);
+    evictionMap.insert(disclosedId, disclosedIndex);
+    signetSigner.signBidirectional(disclosedId, disclose(notification));
   }
 
   // ---- Step 4: queue the attestation -----------------------------------------------------------------
@@ -279,6 +287,7 @@ module SignetRequestQueue<Action> {
     );
 
     evictionMap.remove(disclosedId);
+    sentRequestIds.remove(outIndex);
     outputAttestationBuffer.remove(disclosedId);
     outputRequestBuffer.remove(outIndex);
     return [out.entry, record];

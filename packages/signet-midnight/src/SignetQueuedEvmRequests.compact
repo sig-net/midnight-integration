@@ -85,19 +85,16 @@ module SignetQueuedEvmRequests<
     );
   }
 
-  // The nonce and arguments of a flushed request, for the send circuit to build its transaction from.
-  export circuit flushed(outIndex: Bytes<32>, action: Action): [Uint<64>, Args] {
-    const entry = Queue_flushedEntry(outIndex, action);
-    return [entry.nonce, args.lookup(entry.inIndex)];
+  // The arguments of a flushed request, for the send circuit to build its transaction from.
+  export circuit flushedArgs(outIndex: Bytes<32>, action: Action): Args {
+    return args.lookup(Queue_flushedEntry(outIndex, action).inIndex);
   }
 
-  // Step 3. Records the SignBidirectionalEvent of the flushed request and notifies the MPC.
-  // nonce is the one `flushed` returned for outIndex. Safe to leave permissionless when the
-  // flushed entry and its arguments fix every byte of the transaction: a second send then names
-  // the same request id and is refused.
+  // Step 3. Records the SignBidirectionalEvent of the flushed request at the nonce the queue
+  // assigned it and notifies the MPC, once per flushed entry.
   export circuit sendRequest(
     outIndex: Bytes<32>,
-    nonce: Uint<64>,
+    action: Action,
     keyPath: Bytes<32>,
     chainId: Uint<64>,
     gas: EvmType2GasParams,
@@ -108,7 +105,7 @@ module SignetQueuedEvmRequests<
   ): RequestId {
     const txParams = EvmType2TxParams<maxCalldataWords, 0, 0> {
       chainId: chainId,
-      nonce: nonce,
+      nonce: Queue_flushedEntry(outIndex, action).nonce,
       maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
       maxFeePerGas: gas.maxFeePerGas,
       gasLimit: gas.gasLimit,
@@ -124,8 +121,6 @@ module SignetQueuedEvmRequests<
       MPCDestination.unused, pad(64, ""), outputDeserializationSchema
     ));
     const requestId = calculateEvmType2RequestIdV1<maxCalldataWords, 0, 0, lenOutputSchema>(request);
-    assert(!requests.member(requestId), "Request already sent");
-    requests.insert(requestId, request);
     Queue_notifySigner(
       requestId,
       outIndex,
@@ -135,6 +130,9 @@ module SignetQueuedEvmRequests<
         [requestsPath0 as Uint<8>, requestsPath1 as Uint<8>, requestsPath2 as Uint<8>, requestsPath3 as Uint<8>]
       )
     );
+    // Two flushed entries whose arguments differ only outside the transaction build one request.
+    assert(!requests.member(requestId), "Request id already in use");
+    requests.insert(requestId, request);
     return requestId;
   }
 

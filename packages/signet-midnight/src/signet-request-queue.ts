@@ -1,10 +1,5 @@
 import { bytesToHex } from "./byte-codecs.ts";
-import {
-  type RequestId,
-  requestIdBytes,
-  type RequestIdHex,
-  requestIdHex,
-} from "./signet-requests.ts";
+import type { RequestId } from "./signet-requests.ts";
 
 /**
  * The SignetRequestQueue ledger fields as a client contract's generated `Ledger` exposes
@@ -85,12 +80,26 @@ export interface SignetAttestationRecord {
   readonly outputHash: Uint8Array;
 }
 
+/**
+ * The SignetRequestQueue pure circuits the helpers call, as a client contract's compiled
+ * `pureCircuits` exposes them.
+ *
+ * @template Action - The client contract's compiled `Action` enum.
+ */
+export interface SignetRequestQueuePureCircuits<Action> {
+  /**
+   * @param entry - A queue entry carrying its final nonce.
+   * @returns The outputRequestBuffer index the entry moves to when flushed.
+   */
+  requestIndex(entry: SignetRequestBufferEntry<Action>): Uint8Array;
+}
+
 /** Queued items for one flush. */
 export interface SignetFlushItems {
   /** Input indexes of queued requests. */
   readonly inIndexes: readonly bigint[];
   /** Request ids of queued attestations. */
-  readonly requestIds: readonly RequestIdHex[];
+  readonly requestIds: readonly RequestId[];
 }
 
 /**
@@ -146,7 +155,7 @@ export function flushSlots<Channel>(
     ...items.requestIds.map((requestId) => ({
       channel: flushChannel.attestation,
       inIndex: 0n,
-      requestId: requestIdBytes(requestId),
+      requestId,
     })),
     ...items.inIndexes.map((inIndex) => ({
       channel: flushChannel.request,
@@ -178,7 +187,7 @@ export function newInputIndex(): bigint {
  *
  * @param ledger - The client contract's ledger.
  * @param inIndex - The request's input index.
- * @param requestIndex - The client contract's compiled `requestIndex` pure circuit.
+ * @param pureCircuits - The client contract's compiled `pureCircuits`.
  * @returns The request index.
  * @throws {Error} When no request is queued under `inIndex`, or it is on the contract
  *   account's nonce.
@@ -186,7 +195,7 @@ export function newInputIndex(): bigint {
 export function queuedRequestIndex<Action>(
   ledger: SignetRequestQueueLedger<Action>,
   inIndex: bigint,
-  requestIndex: (entry: SignetRequestBufferEntry<Action>) => Uint8Array,
+  pureCircuits: SignetRequestQueuePureCircuits<Action>,
 ): Uint8Array {
   if (!ledger.inputRequestBuffer.member(inIndex)) {
     throw new Error(`no request is queued under input index ${String(inIndex)}`);
@@ -197,7 +206,7 @@ export function queuedRequestIndex<Action>(
       `the request under input index ${String(inIndex)} takes the contract account's nonce at its flush: read its index with flushedRequestIndex once flushed`,
     );
   }
-  return requestIndex(entry);
+  return pureCircuits.requestIndex(entry);
 }
 
 /**
@@ -234,24 +243,27 @@ export function flushedRequestIndex<Action>(
  *
  * @param ledger - The client contract's ledger.
  * @param width - The slot count of the client contract's flush circuit.
- * @param requestIndex - The client contract's compiled `requestIndex` pure circuit.
+ * @param pureCircuits - The client contract's compiled `pureCircuits`.
  * @param first - Items to carry ahead of every other queued item.
  * @returns The items, at most `width` of them, ready for {@link flushSlots}.
  */
 export function movableFlushItems<Action>(
   ledger: SignetRequestQueueLedger<Action>,
   width: number,
-  requestIndex: (entry: SignetRequestBufferEntry<Action>) => Uint8Array,
+  pureCircuits: SignetRequestQueuePureCircuits<Action>,
   first: SignetFlushItems = { inIndexes: [], requestIds: [] },
 ): SignetFlushItems {
-  const requestIds: RequestIdHex[] = [];
+  const requestIds: RequestId[] = [];
   const inIndexes: bigint[] = [];
+  const takenRequestIds = new Set<string>();
   const takenInIndexes = new Set<bigint>();
   const takenRequestIndexes = new Set<string>();
   const full = (): boolean => requestIds.length + inIndexes.length === width;
-  const addAttestation = (requestId: RequestIdHex): void => {
-    if (full() || requestIds.includes(requestId)) return;
-    if (!ledger.inputAttestationBuffer.member(requestIdBytes(requestId))) return;
+  const addAttestation = (requestId: RequestId): void => {
+    const key = bytesToHex(requestId);
+    if (full() || takenRequestIds.has(key)) return;
+    if (!ledger.inputAttestationBuffer.member(requestId)) return;
+    takenRequestIds.add(key);
     requestIds.push(requestId);
   };
   const addRequest = (inIndex: bigint): void => {
@@ -259,7 +271,7 @@ export function movableFlushItems<Action>(
     if (!ledger.inputRequestBuffer.member(inIndex)) return;
     const entry = ledger.inputRequestBuffer.lookup(inIndex);
     if (!entry.useNextContractAccountNonce) {
-      const index = requestIndex(entry);
+      const index = pureCircuits.requestIndex(entry);
       const key = bytesToHex(index);
       if (takenRequestIndexes.has(key) || ledger.outputRequestBuffer.member(index)) return;
       takenRequestIndexes.add(key);
@@ -269,7 +281,7 @@ export function movableFlushItems<Action>(
   };
   first.requestIds.forEach(addAttestation);
   first.inIndexes.forEach(addRequest);
-  for (const [requestId] of ledger.inputAttestationBuffer) addAttestation(requestIdHex(requestId));
+  for (const [requestId] of ledger.inputAttestationBuffer) addAttestation(requestId);
   for (const [inIndex] of ledger.inputRequestBuffer) addRequest(inIndex);
   return { inIndexes, requestIds };
 }

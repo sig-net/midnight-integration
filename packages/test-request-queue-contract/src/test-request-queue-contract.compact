@@ -3,7 +3,7 @@
 // - SignetRequestQueue imported once, configured by initialise, flushed through flushQueue
 // - SignetQueuedEvmRequests imported twice, one instance per action:
 //   - Erc20Transfer_: an ERC20 transfer signed by the caller's own account at a caller-named nonce,
-//     two calldata words
+//     two calldata words, under a key path the sender names
 //   - SetFlag_: a setFlag(bool) call signed by the contract's own account at the nonce the flush
 //     assigns, one calldata word
 // Each action runs start, send and settle circuits: the six queue steps with the flushes and
@@ -28,6 +28,7 @@ export {
   inputAttestationBuffer,
   outputAttestationBuffer,
   evictionMap,
+  sentRequestIds,
   queueAttestation,
   requestIndex,
   ownershipCommitment,
@@ -85,13 +86,12 @@ export circuit startErc20Transfer(inIndex: Uint<64>, evmNonce: Uint<64>, transfe
   Erc20Transfer_start(inIndex, Action.erc20Transfer, false, evmNonce, callerSecretKey(), transferArgs);
 }
 
-export circuit sendErc20Transfer(outIndex: Bytes<32>): RequestId {
-  const flushed = Erc20Transfer_flushed(outIndex, Action.erc20Transfer);
-  const transferArgs = flushed[1];
+export circuit sendErc20Transfer(outIndex: Bytes<32>, keyPath: Bytes<32>): RequestId {
+  const transferArgs = Erc20Transfer_flushedArgs(outIndex, Action.erc20Transfer);
   return Erc20Transfer_sendRequest(
     outIndex,
-    flushed[0],
-    pad(32, "transfer"),
+    Action.erc20Transfer,
+    keyPath,
     31337,
     transferArgs.gas,
     transferArgs.token,
@@ -123,11 +123,10 @@ export circuit startSetFlag(inIndex: Uint<64>, setFlagArgs: SetFlagArgs): [] {
 }
 
 export circuit sendSetFlag(outIndex: Bytes<32>): RequestId {
-  const flushed = SetFlag_flushed(outIndex, Action.setFlag);
-  const setFlagArgs = flushed[1];
+  const setFlagArgs = SetFlag_flushedArgs(outIndex, Action.setFlag);
   return SetFlag_sendRequest(
     outIndex,
-    flushed[0],
+    Action.setFlag,
     pad(32, "contract"),
     31337,
     setFlagArgs.gas,

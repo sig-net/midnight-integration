@@ -94,6 +94,7 @@ const GAS = {
 };
 const EVM_NONCE = 7n;
 const TRANSFER_IN_INDEX = 1_001n;
+const TRANSFER_KEY_PATH = asciiPadded("transfer", 32);
 const TRANSFER_ARGS: Erc20TransferArgs = {
   token: bytes(20, 0x11),
   recipient: bytes(20, 0x22),
@@ -176,7 +177,7 @@ const transferSent = async () => {
       EMPTY_SLOT,
     ])
   ).context;
-  const sent = await contract.circuits.sendErc20Transfer(flushed, outIndex);
+  const sent = await contract.circuits.sendErc20Transfer(flushed, outIndex, TRANSFER_KEY_PATH);
   return { ctx: sent.context, outIndex, requestId: sent.result };
 };
 
@@ -217,6 +218,7 @@ describe("the compiled contract", () => {
       "inputAttestationBuffer",
       "outputAttestationBuffer",
       "evictionMap",
+      "sentRequestIds",
       "requests",
       "requests",
       "args",
@@ -276,12 +278,13 @@ describe("Erc20Transfer: a caller-signed request through the six steps", () => {
     expect(afterFlush.contractAccountNonce).toBe(0n);
 
     // Step 3: send, notifying the Signet signer.
-    const sent = await contract.circuits.sendErc20Transfer(flushed, outIndex);
+    const sent = await contract.circuits.sendErc20Transfer(flushed, outIndex, TRANSFER_KEY_PATH);
     const requestId = sent.result;
     const afterSend = ledger(sent.context.callContext.currentQueryContext.state);
     expect(afterSend.evictionMap.lookup(requestId)).toEqual(outIndex);
+    expect(afterSend.sentRequestIds.lookup(outIndex)).toEqual(requestId);
     const request = afterSend.Erc20Transfer_requests.lookup(requestId);
-    expect(request.path).toEqual(asciiPadded("transfer", 32));
+    expect(request.path).toEqual(TRANSFER_KEY_PATH);
     expect(request.txParams).toEqual({
       chainId: 31337n,
       nonce: EVM_NONCE,
@@ -371,6 +374,7 @@ describe("Erc20Transfer: a caller-signed request through the six steps", () => {
     expect(afterSettle.outputRequestBuffer.isEmpty()).toBe(true);
     expect(afterSettle.outputAttestationBuffer.isEmpty()).toBe(true);
     expect(afterSettle.evictionMap.isEmpty()).toBe(true);
+    expect(afterSettle.sentRequestIds.isEmpty()).toBe(true);
     expect(afterSettle.Erc20Transfer_requests.isEmpty()).toBe(true);
     expect(afterSettle.Erc20Transfer_args.isEmpty()).toBe(true);
   });
@@ -571,9 +575,7 @@ describe("refusals", () => {
     ).context;
 
     expect(
-      movableFlushItems(ledger(twinStarted.callContext.currentQueryContext.state), 4, (entry) =>
-        pureCircuits.requestIndex(entry),
-      ),
+      movableFlushItems(ledger(twinStarted.callContext.currentQueryContext.state), 4, pureCircuits),
     ).toEqual({ inIndexes: [], requestIds: [] });
     await expect(
       contract.circuits.flushQueue(twinStarted, [
@@ -585,9 +587,12 @@ describe("refusals", () => {
     ).rejects.toThrow(/Identical request open/);
   });
 
-  it("refuses a second send of the same flushed request", async () => {
+  it.each([
+    { name: "the same transaction", keyPath: TRANSFER_KEY_PATH },
+    { name: "a transaction under another key path", keyPath: asciiPadded("other", 32) },
+  ])("refuses a second send of the same flushed request as $name", async ({ keyPath }) => {
     const { ctx, outIndex } = await transferSent();
-    await expect(contract.circuits.sendErc20Transfer(ctx, outIndex)).rejects.toThrow(
+    await expect(contract.circuits.sendErc20Transfer(ctx, outIndex, keyPath)).rejects.toThrow(
       /Request already sent/,
     );
   });
@@ -609,9 +614,9 @@ describe("refusals", () => {
       Action.setFlag,
       SET_FLAG_IN_INDEX,
     );
-    await expect(contract.circuits.sendErc20Transfer(flushed, setFlagOutIndex)).rejects.toThrow(
-      /Wrong action/,
-    );
+    await expect(
+      contract.circuits.sendErc20Transfer(flushed, setFlagOutIndex, TRANSFER_KEY_PATH),
+    ).rejects.toThrow(/Wrong action/);
   });
 
   it.each([
@@ -700,6 +705,42 @@ describe("refusals", () => {
       ).rejects.toThrow(/Output does not match the attestation/);
     });
 
+    it("clears the sent request at settle, so an identical request flushes and sends again", async () => {
+      const { ctx, requestId } = await attestationFlushed();
+      const settled = (await contract.circuits.settleErc20Transfer(ctx, requestId, OUTPUT_SUCCESS))
+        .context;
+      expect(ledger(settled.callContext.currentQueryContext.state).sentRequestIds.isEmpty()).toBe(
+        true,
+      );
+      const twinFlushed = (
+        await contract.circuits.flushQueue(
+          (await contract.circuits.startErc20Transfer(settled, 3_003n, EVM_NONCE, TRANSFER_ARGS))
+            .context,
+          [
+            { channel: FlushChannel.request, inIndex: 3_003n, requestId: NO_REQUEST_ID },
+            EMPTY_SLOT,
+            EMPTY_SLOT,
+            EMPTY_SLOT,
+          ],
+        )
+      ).context;
+      const twinOutIndex = flushedRequestIndex(
+        ledger(twinFlushed.callContext.currentQueryContext.state),
+        Action.erc20Transfer,
+        3_003n,
+      );
+      const twinSent = await contract.circuits.sendErc20Transfer(
+        twinFlushed,
+        twinOutIndex,
+        TRANSFER_KEY_PATH,
+      );
+      expect(
+        ledger(twinSent.context.callContext.currentQueryContext.state).sentRequestIds.lookup(
+          twinOutIndex,
+        ),
+      ).toEqual(twinSent.result);
+    });
+
     it("refuses a second settle of the same request", async () => {
       const { ctx, requestId } = await attestationFlushed();
       const settled = (await contract.circuits.settleErc20Transfer(ctx, requestId, OUTPUT_SUCCESS))
@@ -735,10 +776,8 @@ describe("@sig-net/midnight queue helpers against the compiled ledger", () => {
       )
     ).context;
     const queued = ledger(started.callContext.currentQueryContext.state);
-    const transferOutIndex = queuedRequestIndex(queued, TRANSFER_IN_INDEX, (entry) =>
-      pureCircuits.requestIndex(entry),
-    );
-    const items = movableFlushItems(queued, 4, (entry) => pureCircuits.requestIndex(entry));
+    const transferOutIndex = queuedRequestIndex(queued, TRANSFER_IN_INDEX, pureCircuits);
+    const items = movableFlushItems(queued, 4, pureCircuits);
     // Ledger order is the map's own, not insertion order.
     expect(new Set(items.inIndexes)).toEqual(new Set([TRANSFER_IN_INDEX, SET_FLAG_IN_INDEX]));
     expect(items.requestIds).toEqual([]);
