@@ -28,6 +28,11 @@ node-modules`). Its members live under `packages/`:
   fields compactc stores ledger fields in a chunk tree; its simulator tests
   pin `@sig-net/midnight`'s field resolver against real compiler output).
   No deploy flow, no notifier, compile is skip-zk only.
+- **`packages/test-request-queue-contract`** — a fixture client of
+  `@sig-net/midnight`'s stateful queue modules (`SignetRequestQueue` once,
+  `SignetQueuedEvmRequests` once per action), driven through the six queue
+  steps by simulator tests that read the signet signer's verifier keys. No
+  deploy flow, compile is skip-zk only.
 - **`packages/signet-contract-deploy`** — the published, self-contained deploy
   tooling: the signet-signer and signet-responder deploy flows plus the
   generic deploy/wallet/config plumbing (`src/plumbing/`) every contract

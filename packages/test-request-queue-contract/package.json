@@ -1,0 +1,27 @@
+{
+  "name": "@midnight-integration/test-request-queue-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Integration-testing client contract of @sig-net/midnight's stateful request queue modules: one SignetRequestQueue and two SignetQueuedEvmRequests instances (a caller-signed ERC20 transfer and a contract-signed setFlag call), driven through the six queue steps by simulator tests. Testing only: no deploy flow, compile is skip-zk.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "compile": "COMPACT_PATH=../../node_modules compact compile --skip-zk src/test-request-queue-contract.compact src/managed",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sig-net/midnight": "workspace:*"
+  },
+  "devDependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@sig-net/midnight-signer": "workspace:*",
+    "@types/node": "^26.1.0",
+    "@vitest/coverage-v8": "^5.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2",
+    "vitest": "^5.0.0"
+  }
+}

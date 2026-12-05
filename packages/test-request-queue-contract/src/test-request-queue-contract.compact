@@ -1,0 +1,148 @@
+// =================== Test Request Queue Contract ========================================================
+// A minimal client of @sig-net/midnight's stateful request queue modules, for simulator tests only:
+// - SignetRequestQueue imported once, configured by initialise, flushed through flushQueue
+// - SignetQueuedEvmRequests imported twice, one instance per action:
+//   - Erc20Transfer_: an ERC20 transfer signed by the caller's own account at a caller-named nonce,
+//     two calldata words
+//   - SetFlag_: a setFlag(bool) call signed by the contract's own account at the nonce the flush
+//     assigns, one calldata word
+// Each action runs start, send and settle circuits: the six queue steps with the flushes and
+// queueAttestation between them.
+// ========================================================================================================
+pragma language_version >= 0.25;
+
+import CompactStandardLibrary;
+import "@sig-net/midnight/src/Signet";
+import "@sig-net/midnight/src/SignetEvmErc20";
+
+export enum Action { erc20Transfer, setFlag }
+
+import "@sig-net/midnight/src/SignetRequestQueue"<Action>;
+export {
+  mpcResponseKey,
+  mpcKeyVersion,
+  globalLastSeen,
+  contractAccountNonce,
+  inputRequestBuffer,
+  outputRequestBuffer,
+  inputAttestationBuffer,
+  outputAttestationBuffer,
+  evictionMap,
+  queueAttestation,
+  requestIndex,
+  ownershipCommitment,
+  outcomeRefunds,
+  RequestBufferEntry,
+  OutputRequestEntry,
+  AttestationRecord,
+  FlushSlot,
+  FlushChannel
+};
+
+export struct Erc20TransferArgs {
+  token: Bytes<20>;
+  recipient: Bytes<20>;
+  amount: Uint<128>;
+  gas: EvmType2GasParams;
+}
+
+export struct SetFlagArgs {
+  target: Bytes<20>;
+  flag: Boolean;
+  gas: EvmType2GasParams;
+}
+
+// The requestsPath generics are each instance's `requests` index in the compiled contract-info.json.
+import "@sig-net/midnight/src/SignetQueuedEvmRequests"<Action, Erc20TransferArgs, 2, 34, 2, 1, 9, 0, 0>
+  prefix Erc20Transfer_;
+import "@sig-net/midnight/src/SignetQueuedEvmRequests"<Action, SetFlagArgs, 1, 34, 2, 1, 10, 0, 0>
+  prefix SetFlag_;
+export { Erc20Transfer_requests, Erc20Transfer_args, SetFlag_requests, SetFlag_args };
+
+// The amount of every transfer the MPC attested as executed with success = true.
+export ledger transferredAmounts: Map<RequestId, Uint<128>>;
+
+// The verdict of every settled setFlag request.
+export ledger setFlagOutcomes: Map<RequestId, OutputKind>;
+
+witness callerSecretKey(): Bytes<32>;
+
+constructor(signer: SignetSigner) {
+  setSignetSigner(signer);
+}
+
+export circuit initialise(responseKey: Secp256k1Point, keyVersion: Uint<8>, lastSeen: Uint<64>): [] {
+  configure(responseKey, keyVersion, lastSeen);
+}
+
+export circuit flushQueue(slots: Vector<4, FlushSlot>): [] {
+  flush<4>(slots);
+}
+
+// ---- Erc20Transfer: caller-signed ------------------------------------------------------------------------
+
+export circuit startErc20Transfer(inIndex: Uint<64>, evmNonce: Uint<64>, transferArgs: Erc20TransferArgs): [] {
+  Erc20Transfer_start(inIndex, Action.erc20Transfer, false, evmNonce, callerSecretKey(), transferArgs);
+}
+
+export circuit sendErc20Transfer(outIndex: Bytes<32>): RequestId {
+  const flushed = Erc20Transfer_flushed(outIndex, Action.erc20Transfer);
+  const transferArgs = flushed[1];
+  return Erc20Transfer_sendRequest(
+    outIndex,
+    flushed[0],
+    pad(32, "transfer"),
+    31337,
+    transferArgs.gas,
+    transferArgs.token,
+    0,
+    some<EvmCalldata<2>>(erc20TransferCalldata(transferArgs.recipient, transferArgs.amount)),
+    erc20BoolOutputSchema()
+  );
+}
+
+export circuit settleErc20Transfer(requestId: RequestId, serializedOutput: Bytes<1>): [] {
+  const settled = Erc20Transfer_settle(requestId, Action.erc20Transfer, callerSecretKey());
+  const record = settled[1];
+  const executed = record.outputKind == OutputKind.executed;
+  const output = disclose(serializedOutput);
+  // A failed or unviable record attests an empty output, which deserialize must not read.
+  const success = deserialize<Erc20BoolOutput, 1>(executed ? output : default<Bytes<1>>).success;
+  if (executed) {
+    requireAttestedOutput<1>(record, output);
+    if (success) {
+      transferredAmounts.insert(disclose(requestId), settled[0].amount);
+    }
+  }
+}
+
+// ---- SetFlag: contract-signed ----------------------------------------------------------------------------
+
+export circuit startSetFlag(inIndex: Uint<64>, setFlagArgs: SetFlagArgs): [] {
+  SetFlag_start(inIndex, Action.setFlag, true, 0, callerSecretKey(), setFlagArgs);
+}
+
+export circuit sendSetFlag(outIndex: Bytes<32>): RequestId {
+  const flushed = SetFlag_flushed(outIndex, Action.setFlag);
+  const setFlagArgs = flushed[1];
+  return SetFlag_sendRequest(
+    outIndex,
+    flushed[0],
+    pad(32, "contract"),
+    31337,
+    setFlagArgs.gas,
+    setFlagArgs.target,
+    0,
+    some<EvmCalldata<1>>(EvmCalldata<1> {
+      selector: Bytes [0x39, 0x27, 0xf6, 0xaf], // setFlag(bool)
+      noWords: 1 as Uint<16>,
+      words: [boolAbiWord(setFlagArgs.flag)]
+    }),
+    erc20BoolOutputSchema()
+  );
+}
+
+export circuit settleSetFlag(requestId: RequestId): [] {
+  const settled = SetFlag_settle(requestId, Action.setFlag, callerSecretKey());
+  setFlagOutcomes.insert(disclose(requestId), settled[1].outputKind);
+}

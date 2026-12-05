@@ -18,6 +18,7 @@
     "compile:test-caller-contract": "yarn workspace @midnight-integration/test-caller-contract run compile",
     "compile:test-caller-contract:zk": "yarn workspace @midnight-integration/test-caller-contract run compile:zk",
     "compile:test-caller-contract-20-field": "yarn workspace @midnight-integration/test-caller-contract-20-field run compile",
+    "compile:test-request-queue-contract": "yarn workspace @midnight-integration/test-request-queue-contract run compile",
     "deploy:test-caller-contract": "yarn workspace @midnight-integration/test-caller-contract run deploy",
     "compile:signet-midnight": "yarn workspace @sig-net/midnight run compile",
     "test:signet-midnight": "yarn workspace @sig-net/midnight run test",
