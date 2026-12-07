@@ -510,6 +510,12 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
     expect(pureCircuits.constructSignBidirectionalEventV1_1_0_0_34(RECORD)).toEqual(RECORD);
   });
 
+  it('constructs a request whose path is pad(32, "midnight response key")', () => {
+    // The response key takes no path at key version 2, so these bytes are an ordinary request path.
+    const request = { ...RECORD, path: asciiPadded("midnight response key", 32) };
+    expect(pureCircuits.constructSignBidirectionalEventV1_1_0_0_34(request)).toEqual(request);
+  });
+
   const INVALID_RESERVED_FIELDS: {
     name: string;
     request: SignBidirectionalEvent;
