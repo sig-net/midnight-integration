@@ -75,8 +75,8 @@ export interface CallerDeployment {
  * commitment (which gates initialise) and the signet signer address,
  * sealed as the cross-contract notification target. The MPC
  * response key for the freshly deployed contract must then be pinned with a
- * separate `initialise` call (derive it from the MPC root public key + the
- * NEW contract address + the fixed path "midnight response key").
+ * separate `initialise` call (the NEW contract's attestation key, derived
+ * from the MPC root public key + the NEW contract address).
  *
  * @param env - Environment map providing `DEPLOYER_SEED`,
  *   `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` (the signet signer to seal as the

@@ -90,18 +90,18 @@ module Signet {
     // ---- RequestIdPreimageV1 fields: hashed into the request id, in this order ----
 
     // MPC Key Derivation Parameters.
-    // Every key the MPC signs with is scoped by the requesting contract:
-    //   derivedSigningKey = f(mpcRootKey, keyVersion, caip2ChainId, sender, hex::encode(path))
+    // Every key the MPC signs with is scoped by the requesting contract, and the request
+    // key is derived under the `bidirectional` purpose:
+    //   derivedSigningKey = f(mpcRootKey, keyVersion, "bidirectional", caip2ChainId, sender, hex::encode(path))
     // where caip2ChainId is the CAIP-2 id of the ORIGINATING chain (the Midnight
     // variant for requests made from Midnight contracts), not this record's target
     // executionDest. The path is 32 opaque bytes of the client contract's choosing (e.g. a
     // fixed literal for a contract-owned account or a hash of a caller's secret for
-    // per-user accounts): no format is enforced, and any 32 bytes are valid except
-    // pad(32, "midnight response key"), which is reserved for the MPC response key and refused.
+    // per-user accounts): no format is enforced, and any 32 bytes are a valid path.
     // CRITICAL: the MPC renders the path as hex::encode(path) for key derivation (lowercase hex
     // of the full 32 bytes, no trimming, no 0x prefix). The sender is always part
     // of the derivation, so no contract can reach another contract's derived keys.
-    keyVersion: Uint<8>;        // Version of the MPC signing keys. Always 1.
+    keyVersion: Uint<8>;        // Version of the MPC signing keys. Always 2.
     sender: ContractAddress;    // Address of the client contract that stores and notifies of this
                                 // request. Set with kernel.self().
     path: Bytes<32>;            // Key derivation path: 32 opaque bytes, client contract's choice.
@@ -176,14 +176,10 @@ module Signet {
     params: Bytes<64>,
     outputDeserializationSchema: Bytes<LenOutputDeserialization>,
   ): SignBidirectionalEventV1<TxParams, LenOutputDeserialization, 0> {
-    // 1 is the latest version the MPC supports, and it drops a request naming any other.
-    assert(keyVersion == 1, "keyVersion must be 1");
+    // Bidirectional requests are key version 2 only: this circuit refuses any other.
+    assert(keyVersion == 2, "keyVersion must be 2");
     assert(signatureDest == MPCDestination.unused, "signatureDest must be unused");
     assert(params == default<Bytes<64>>, "params must be zero");
-    // The protocol reserves the "midnight response key" path for the MPC's
-    // attestation key of this contract (see RespondBidirectionalEventV1), and the
-    // MPC refuses a request that names it.
-    assert(path != pad(32, "midnight response key"), "path is reserved for the MPC response key");
 
     // Shorthand struct fields bind positionally: this list follows the declaration order.
     return SignBidirectionalEventV1<TxParams, LenOutputDeserialization, 0> {
@@ -340,10 +336,9 @@ module Signet {
   //    attestationDigest = calculateSignetAttestationDigestV1(requestId, blockHeight, outputKind, serializedOutputLength, outputHash)
   //    signature = signSECP256k1(mpcResponseKey, attestationDigest)
   //
-  // mpcResponseKey is derived like request signing keys, with the path set to the
-  // fixed "midnight response key" (a protocol string that enters the derivation
-  // verbatim, unlike a request's hex-encoded 32 path bytes):
-  //  mpcResponseKey = f(mpcRootKey, keyVersion, caip2ChainId, sender, "midnight response key")
+  // mpcResponseKey is the contract's attestation key, derived under the `attestation`
+  // purpose from the sender alone, with no path:
+  //  mpcResponseKey = f(mpcRootKey, keyVersion, "attestation", caip2ChainId, sender)
   //
   // The output travels off chain. The event carries everything the digest is
   // computed from, so its signature checks without the output

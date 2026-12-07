@@ -206,7 +206,7 @@ const EXPECTED_SCHEMA_BOOL_UINT = asciiPadded(
 
 // The caller-supplied circuit args of a valid submit.
 const EVM_NONCE = 7n;
-const KEY_VERSION = 1n;
+const KEY_VERSION = 2n;
 
 // Real-EVM submit fixtures: a target contract address (any 20 bytes at the
 // simulator level) and one big-endian ABI word argument (uint256 6).
@@ -434,14 +434,15 @@ describe("submitSignatureRequest round-trip", () => {
   });
 
   it.each([
-    { name: "the legacy key version 0", keyVersion: 0n },
-    { name: "key version 2, beyond the latest the MPC supports", keyVersion: 2n },
-    { name: "the widest key version 255", keyVersion: 255n },
-  ])("rejects $name", async ({ keyVersion }) => {
+    { name: "the legacy key version 0", rejected: 0n },
+    { name: "key version 1, at which the MPC serves no bidirectional request", rejected: 1n },
+    { name: "key version 3, beyond the latest the MPC supports", rejected: 3n },
+    { name: "the widest key version 255", rejected: 255n },
+  ])("rejects $name", async ({ rejected }) => {
     const { contract, ctx } = await deployContract();
     await expect(
-      contract.circuits.submitSignatureRequest(ctx, EVM_NONCE, keyVersion),
-    ).rejects.toThrow(/keyVersion must be 1/);
+      contract.circuits.submitSignatureRequest(ctx, EVM_NONCE, rejected),
+    ).rejects.toThrow(/keyVersion must be 2/);
   });
 });
 

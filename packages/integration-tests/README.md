@@ -27,8 +27,8 @@ and two flow files:
   ordered pipeline whose tests run in source order and feed each other
   through module-scoped state —
   1. `initialise` — pin the caller's MPC response key on-chain. The key is
-     derived from the caller contract's OWN address (the sender-scoped
-     derivation the MPC uses for respond-bidirectional signing), so it only
+     derived from the caller contract's OWN address (the MPC's key version 2
+     attestation key, which signs respond-bidirectional events), so it only
      exists after the deploy and cannot be a constructor argument: the
      contract pins the key via this one-shot circuit instead. Idempotent
      across reruns.

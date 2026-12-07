@@ -40,7 +40,7 @@ const bytes = (length: number, fill: number) => new Uint8Array(length).fill(fill
 // here with 34-byte schema fields.
 const SAMPLE_REQUEST: SignBidirectionalEvent = {
   sender: { bytes: bytes(32, 0x01) },
-  keyVersion: 1n,
+  keyVersion: 2n,
   path: bytes(32, 0x03),
   algo: MPCSignatureAlgorithm.ecdsa,
   signatureDest: MPCDestination.unused,
