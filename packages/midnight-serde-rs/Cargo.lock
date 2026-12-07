@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "signet-midnight-serde"
-version = "0.26.0-rc.16"
+version = "0.26.0"
 dependencies = [
  "borsh",
  "serde_json",
