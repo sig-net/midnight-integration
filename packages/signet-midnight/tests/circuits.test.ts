@@ -478,7 +478,7 @@ describe("calculateEvmType2TxParamsDigestV1 (circuit/TS lockstep)", () => {
 
 describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
   const RECORD: SignBidirectionalEvent = {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: { bytes: bytes(32, 0x01) },
     path: bytes(32, 0x03),
     algo: MPCSignatureAlgorithm.ecdsa,
@@ -510,16 +510,17 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
     expect(pureCircuits.constructSignBidirectionalEventV1_1_0_0_34(RECORD)).toEqual(RECORD);
   });
 
+  it('constructs a request whose path is pad(32, "midnight response key")', () => {
+    // The response key takes no path at key version 2, so these bytes are an ordinary request path.
+    const request = { ...RECORD, path: asciiPadded("midnight response key", 32) };
+    expect(pureCircuits.constructSignBidirectionalEventV1_1_0_0_34(request)).toEqual(request);
+  });
+
   const INVALID_RESERVED_FIELDS: {
     name: string;
     request: SignBidirectionalEvent;
     error: string;
   }[] = [
-    {
-      name: "attestation key path",
-      request: { ...RECORD, path: asciiPadded("midnight response key", 32) },
-      error: "path is reserved for the MPC response key",
-    },
     {
       name: "signature destination",
       request: { ...RECORD, signatureDest: MPCDestination.reserved },
@@ -557,6 +558,8 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
   /** RECORD at <2, 1, 2> with every capacity used. */
   const RECORD_2_1_2: SignBidirectionalEvent = {
     ...RECORD,
+    // Shared vector: sig-net/mpc request_id_and_transaction_digest_match_sdk_domain_vector hashes this record at key version 1.
+    keyVersion: 1n,
     txParams: {
       ...RECORD.txParams,
       calldata: {

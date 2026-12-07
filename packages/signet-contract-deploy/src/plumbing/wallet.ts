@@ -11,27 +11,62 @@ import {
   ShieldedEncryptionPublicKey,
   UnshieldedAddress,
 } from "@midnightntwrk/wallet-sdk-address-format";
-import { DustWallet } from "@midnightntwrk/wallet-sdk-dust-wallet";
 import {
+  Lifecycle,
+  TransactionLifecycleServiceImpl,
+} from "@midnightntwrk/wallet-sdk-capabilities/transactionLifecycle";
+import {
+  type DefaultDustConfiguration,
+  DustWallet,
+  type DustWalletClass,
+} from "@midnightntwrk/wallet-sdk-dust-wallet";
+import type { SyncService } from "@midnightntwrk/wallet-sdk-dust-wallet/v1";
+import {
+  type DefaultConfiguration,
   type FacadeState,
+  lifecycleTransactionTraits,
+  type LifecycleTx,
   mergeWalletEntries,
+  type ResolvedConfiguration,
   type TransactionIdentifier,
+  type WalletEntry,
   WalletEntrySchema,
   WalletFacade,
 } from "@midnightntwrk/wallet-sdk-facade";
-import { HDWallet, Roles } from "@midnightntwrk/wallet-sdk-hd";
-import { ShieldedWallet } from "@midnightntwrk/wallet-sdk-shielded";
+import { WalletSeeds } from "@midnightntwrk/wallet-sdk-hd";
+import { ShieldedWallet, type ShieldedWalletClass } from "@midnightntwrk/wallet-sdk-shielded";
 import {
   createKeystore,
   PublicKey as UnshieldedPublicKey,
   type UnshieldedKeystore,
   UnshieldedWallet,
 } from "@midnightntwrk/wallet-sdk-unshielded-wallet";
+import { redactUrlQuery } from "@sig-net/midnight";
+import { Cause, Either, Option, Runtime, type Schema } from "effect";
 
-import { formatDust } from "./format-dust.ts";
+import { formatDust } from "./format-amounts.ts";
 import type { MidnightNodeConfig } from "./midnight-node-config.ts";
 import { isLocalStandaloneNetwork, type NetworkId } from "./network-id.ts";
 import { parseSeed } from "./seed.ts";
+import {
+  checkWalletCacheChain,
+  checkWalletCacheEnvelope,
+  indexerWalletCacheChain,
+  readChainAnchor,
+  readWalletCacheText,
+  refuseWalletCache,
+  resolveWalletCacheLocation,
+  WALLET_CACHE_FORMAT_VERSION,
+  type WalletCacheChain,
+  type WalletCacheEnvelope,
+  walletCacheEnvVar,
+  type WalletCacheLocation,
+  type WalletCacheRefusal,
+  WalletCacheRejection,
+  type WalletCacheSnapshots,
+  WalletCacheWriter,
+  type WalletChainAnchor,
+} from "./wallet-cache.ts";
 
 // Consumers hold facades/states we hand them without adding the wallet-sdk
 // packages themselves — re-export the handle types alongside the builders.
@@ -45,8 +80,10 @@ export type {
 // re-exported so they don't add the ledger package themselves.
 export type { EncPublicKey } from "@midnightntwrk/ledger-v9";
 
-/** The live key material for one account. Reused for signing / balancing. */
+/** The live key material for one account. Reused for starting the facade and signing. */
 export interface AccountKeys {
+  /** The per-wallet seeds the facade starts from, as sensitive as the secret keys derived from them below. */
+  seeds: WalletSeeds;
   shieldedSecretKeys: ledger.ZswapSecretKeys;
   dustSecretKey: ledger.DustSecretKey;
   unshieldedKeystore: UnshieldedKeystore;
@@ -58,6 +95,9 @@ export interface WalletAddresses {
   shielded: string;
   dust: string;
 }
+
+/** How long the transactions this package builds stay valid, in milliseconds. */
+export const TRANSACTION_TTL_MS = 30 * 60 * 1000;
 
 // The facade balances every submitted transaction with
 // `feesWithMargin(params, FEE_BLOCKS_MARGIN) + additionalFeeOverhead`, so the
@@ -92,7 +132,7 @@ export function defaultAdditionalFeeOverhead(networkId: NetworkId): bigint {
 }
 
 /**
- * Optional tuning knobs for {@link initialiseWalletFacade} (and
+ * Optional tuning knobs for {@link openSyncedWallet} (and
  * {@link withSyncedWalletFacade} and {@link WalletRegistry}, which pass them
  * through).
  */
@@ -103,6 +143,121 @@ export interface WalletFacadeOptions {
    * {@link defaultAdditionalFeeOverhead} for the facade's network.
    */
   additionalFeeOverhead?: bigint;
+  /**
+   * Whether the DUST wallet starts at the chain's Ledger 9 fork, leaving the
+   * Ledger 8 DUST events unread and absent from its transaction history.
+   * Defaults to true. Pass false for a wallet that must replay DUST from
+   * genesis.
+   */
+  skipLedgerV8DustHistory?: boolean;
+}
+
+/**
+ * Indexer events the shielded and DUST wallets apply per batch: per-batch
+ * overhead dominates a sync at the SDK's default of 10.
+ */
+const SYNC_BATCH_SIZE = 1000;
+
+/** The transaction history a facade keeps, serialisable into its wallet cache. */
+type WalletHistoryStorage = InMemoryTransactionHistoryStorage<
+  WalletEntry,
+  Schema.Schema.Encoded<typeof WalletEntrySchema>
+>;
+
+/** A wallet's state read back from its cache, ready to build a facade from. */
+export interface RestoredWalletState {
+  /** The cache's snapshots, already proven restorable. */
+  readonly snapshots: WalletCacheSnapshots;
+  /** When the cache was written, as logged. */
+  readonly savedAt: string;
+  /** The restored transaction history. */
+  readonly history: WalletHistoryStorage;
+  /** The restored transaction lifecycle records. */
+  readonly lifecycle: Lifecycle.TransactionLifecycle<LifecycleTx>;
+}
+
+/**
+ * Whether the DUST wallet skips the Ledger 8 DUST history under `options`.
+ *
+ * @param options - Facade tuning.
+ * @returns The effective setting, true unless the options say otherwise.
+ */
+function skipsLedgerV8DustHistory(options: WalletFacadeOptions): boolean {
+  return options.skipLedgerV8DustHistory ?? true;
+}
+
+/**
+ * The facade configuration for a node config, before the facade resolves it.
+ *
+ * @param config - The endpoints the facade connects to.
+ * @param options - Facade tuning, see {@link WalletFacadeOptions}.
+ * @param history - The transaction history the facade keeps.
+ * @returns The configuration.
+ */
+function facadeConfiguration(
+  config: MidnightNodeConfig,
+  options: WalletFacadeOptions,
+  history: WalletHistoryStorage,
+): DefaultConfiguration {
+  return {
+    networkId: config.networkId,
+    indexerClientConnection: {
+      indexerHttpUrl: config.indexerUrl,
+      indexerWsUrl: config.indexerWsUrl,
+    },
+    provingServerUrl: new URL(config.proofServerUrl),
+    // The facade talks to the node over WebSocket, so flip http(s) -> ws(s).
+    relayURL: new URL(config.nodeUrl.replace(/^http/, "ws")),
+    costParameters: {
+      additionalFeeOverhead:
+        options.additionalFeeOverhead ?? defaultAdditionalFeeOverhead(config.networkId),
+      feeBlocksMargin: FEE_BLOCKS_MARGIN,
+    },
+    txHistoryStorage: history,
+  };
+}
+
+/**
+ * The shielded wallet class a facade's configuration builds.
+ *
+ * @param cfg - The resolved facade configuration.
+ * @returns The class, configured.
+ */
+function shieldedWalletClass(cfg: ResolvedConfiguration): ShieldedWalletClass {
+  return ShieldedWallet({ ...cfg, batchUpdates: { size: SYNC_BATCH_SIZE } });
+}
+
+/**
+ * The DUST wallet class a facade's configuration builds.
+ *
+ * @param cfg - The resolved facade configuration.
+ * @param options - Facade tuning, for the DUST history setting.
+ * @returns The class, configured.
+ */
+function dustWalletClass(
+  cfg: ResolvedConfiguration,
+  options: WalletFacadeOptions,
+): DustWalletClass {
+  // DustWallet's declared configuration omits the sync fields its default sync reads.
+  const dustConfiguration: DefaultDustConfiguration & SyncService.DefaultSyncConfiguration = {
+    ...cfg,
+    batchUpdates: { size: SYNC_BATCH_SIZE },
+    skipLedgerV8DustHistory: skipsLedgerV8DustHistory(options),
+  };
+  return DustWallet(dustConfiguration);
+}
+
+/**
+ * One sub-wallet's sync position as "applied/highest", the two indices every
+ * sub-wallet's progress record carries under its own field names.
+ *
+ * @param applied - The index the sub-wallet has applied up to.
+ * @param highest - The highest index the indexer reports.
+ * @returns The position, with a percentage once the highest index is known.
+ */
+function syncPosition(applied: bigint, highest: bigint): string {
+  if (highest <= 0n) return `${String(applied)}/?`;
+  return `${String(applied)}/${String(highest)} (${String((applied * 100n) / highest)}%)`;
 }
 
 /** The DUST a facade refusal reports holding and needing, in base units. */
@@ -115,8 +270,8 @@ export interface DustShortfall {
 
 // A facade refusal that names its shortfall does so as "(have X, need Y)":
 // the dust-registration refusal ("Insufficient generated dust to cover
-// registration fee (have X, need Y)") does, the balancing refusal
-// ("Insufficient Funds: could not balance dust") names no amount.
+// registration fee (have X, need Y)") does, the balancing refusals (see
+// isInsufficientDust) name no amount.
 const DUST_SHORTFALL = /dust\b.*?\(have (\d+), need (\d+)\)/i;
 
 /**
@@ -136,24 +291,6 @@ export function dustShortfall(error: unknown): DustShortfall | undefined {
 }
 
 /**
- * The ledger transaction an unproven-transaction byte string carries (a
- * contract deploy from `buildDeployTransaction` in deploy.ts, a maintenance
- * update), in the form the facade prices and balances.
- *
- * @param serializedTransaction - The unproven transaction bytes.
- * @returns The deserialized unproven transaction.
- */
-function deserializeUnprovenTransaction(
-  serializedTransaction: Uint8Array,
-): ledger.Transaction<ledger.SignatureEnabled, ledger.PreProof, ledger.PreBinding> {
-  return ledger.Transaction.deserialize<
-    ledger.SignatureEnabled,
-    ledger.PreProof,
-    ledger.PreBinding
-  >("signature", "pre-proof", "pre-binding", serializedTransaction);
-}
-
-/**
  * Parse a seed and derive the three role keys (Zswap / NightExternal / Dust).
  * Pure crypto — no network. This is the step that exercises the ledger WASM.
  *
@@ -164,25 +301,15 @@ function deserializeUnprovenTransaction(
  */
 export function deriveAccountKeys(seed: string, networkId: NetworkId): AccountKeys {
   const { seed: seedBytes } = parseSeed(seed);
-
-  const hd = HDWallet.fromSeed(seedBytes);
-  if (hd.type !== "seedOk") throw new Error("HDWallet.fromSeed failed (seedError).");
-
-  const derived = hd.hdWallet
-    .selectAccount(0)
-    .selectRoles([Roles.Zswap, Roles.NightExternal, Roles.Dust])
-    .deriveKeysAt(0);
-  if (derived.type !== "keysDerived") throw new Error("deriveKeysAt failed (keyOutOfBounds).");
-  hd.hdWallet.clear();
-
-  const shieldedSecretKeys = ledger.ZswapSecretKeys.fromSeed(derived.keys[Roles.Zswap]);
-  const dustSecretKey = ledger.DustSecretKey.fromSeed(derived.keys[Roles.Dust]);
+  const seeds = WalletSeeds.fromMasterSeed(seedBytes);
+  const shieldedSecretKeys = ledger.ZswapSecretKeys.fromSeed(seeds.shielded);
+  const dustSecretKey = ledger.DustSecretKey.fromSeed(seeds.dust);
   const unshieldedKeystore = createKeystore(
-    { kind: "schnorr", secret: derived.keys[Roles.NightExternal] },
+    { kind: "schnorr", secret: seeds.unshielded },
     networkId,
   );
 
-  return { shieldedSecretKeys, dustSecretKey, unshieldedKeystore };
+  return { seeds, shieldedSecretKeys, dustSecretKey, unshieldedKeystore };
 }
 
 /**
@@ -203,56 +330,6 @@ export function deriveAddresses(keys: AccountKeys, networkId: NetworkId): Wallet
     dust: DustAddress.encodePublicKey(networkId, keys.dustSecretKey.publicKey),
   };
 }
-
-/**
- * Wire up the WalletFacade for the given keys + connection config. This only
- * constructs the three sub-wallets — it does NOT start syncing.
- *
- * @param keys - The derived role keys the facade drives.
- * @param config - The endpoints the facade connects to.
- * @param options - Facade tuning; see {@link WalletFacadeOptions}.
- * @returns The constructed facade, not yet syncing.
- */
-export function initialiseWalletFacade(
-  keys: AccountKeys,
-  config: MidnightNodeConfig,
-  options: WalletFacadeOptions = {},
-): Promise<WalletFacade> {
-  return WalletFacade.init({
-    configuration: {
-      networkId: config.networkId,
-      indexerClientConnection: {
-        indexerHttpUrl: config.indexerUrl,
-        indexerWsUrl: config.indexerWsUrl,
-      },
-      provingServerUrl: new URL(config.proofServerUrl),
-      // The facade talks to the node over WebSocket, so flip http(s) -> ws(s).
-      relayURL: new URL(config.nodeUrl.replace(/^http/, "ws")),
-      costParameters: {
-        additionalFeeOverhead:
-          options.additionalFeeOverhead ?? defaultAdditionalFeeOverhead(config.networkId),
-        feeBlocksMargin: FEE_BLOCKS_MARGIN,
-      },
-      txHistoryStorage: new InMemoryTransactionHistoryStorage(
-        WalletEntrySchema,
-        mergeWalletEntries,
-      ),
-    },
-    shielded: (cfg) => ShieldedWallet(cfg).startWithSecretKeys(keys.shieldedSecretKeys),
-    unshielded: (cfg) =>
-      UnshieldedWallet(cfg).startWithPublicKey(
-        UnshieldedPublicKey.fromKeyStore(keys.unshieldedKeystore),
-      ),
-    dust: (cfg) =>
-      DustWallet(cfg).startWithSecretKey(
-        keys.dustSecretKey,
-        ledger.LedgerParameters.initialParameters().dust,
-      ),
-  });
-}
-
-// Recipes (balancing plans for submitted transactions) expire 30 min out.
-const RECIPE_TTL_MS = 30 * 60 * 1000;
 
 // Dust generates continuously once NIGHT is registered, but a fresh
 // registration takes a few blocks before a spendable balance appears.
@@ -296,6 +373,36 @@ export async function waitForSpendableDust(
 const BALANCE_RETRY_INTERVAL_MS = 15_000;
 const BALANCE_RETRY_TIMEOUT_MS = 6 * 60 * 1000;
 
+// The dust wallet's balancing runs through `Effect.runPromise`, which rejects
+// with a fiber wrapper holding the typed failure in its cause.
+function walletFailure(error: unknown): unknown {
+  if (!Runtime.isFiberFailure(error)) return error;
+  return Option.getOrElse(
+    Cause.failureOption(error[Runtime.FiberFailureCauseId]),
+    (): unknown => error,
+  );
+}
+
+/**
+ * Whether a facade refusal is the dust wallet's `Wallet.InsufficientFunds`
+ * failure for the `dust` token: the wallet's DUST cannot cover the fee, which
+ * on a fresh registration means it has not generated enough yet.
+ *
+ * @param error - What a facade call rejected with.
+ * @returns Whether the rejection is an insufficient-DUST balancing refusal.
+ */
+export function isInsufficientDust(error: unknown): boolean {
+  const failure = walletFailure(error);
+  return (
+    typeof failure === "object" &&
+    failure !== null &&
+    "_tag" in failure &&
+    failure._tag === "Wallet.InsufficientFunds" &&
+    "tokenType" in failure &&
+    failure.tokenType === "dust"
+  );
+}
+
 /**
  * Run a recipe-building call, retrying while it fails for lack of DUST
  * within {@link BALANCE_RETRY_TIMEOUT_MS}. A refusal naming its shortfall
@@ -320,9 +427,7 @@ async function balanceWhileDustGenerates<T>(
     try {
       return await build();
     } catch (error) {
-      const message = String(error);
-      const insufficientDust =
-        message.includes("could not balance dust") || dustShortfall(error) !== undefined;
+      const insufficientDust = isInsufficientDust(error) || dustShortfall(error) !== undefined;
       if (!insufficientDust || Date.now() >= deadline) throw error;
       console.warn("DUST fee balancing failed, retrying:", error);
       const shortfall = dustShortfall(error);
@@ -360,7 +465,7 @@ export async function estimateUnprovenTransactionFee(
   facade: WalletFacade,
   serializedTransaction: Uint8Array,
 ): Promise<bigint> {
-  return facade.calculateTransactionFee(deserializeUnprovenTransaction(serializedTransaction));
+  return facade.calculateTransactionFee(facade.adoptTransaction(serializedTransaction, "Unproven"));
 }
 
 /**
@@ -369,7 +474,7 @@ export async function estimateUnprovenTransactionFee(
  * happens in `finalizeRecipe` via the facade's configured proof server.
  *
  * @param facade - A started (and synced) wallet facade that pays for and submits the transaction.
- * @param keys - The key material of the same wallet, for balancing and signing.
+ * @param keys - The key material of the same wallet, for signing the balancing inputs.
  * @param serializedTransaction - The unproven transaction bytes.
  * @returns The submitted transaction's identifier.
  * @throws {Error} If the wallet still cannot cover fees after the balancing retry
@@ -380,16 +485,12 @@ export async function submitUnprovenTransaction(
   keys: AccountKeys,
   serializedTransaction: Uint8Array,
 ): Promise<TransactionIdentifier> {
-  const tx = deserializeUnprovenTransaction(serializedTransaction);
+  const tx = facade.adoptTransaction(serializedTransaction, "Unproven");
 
   // Balance (add dust/fee inputs) → sign those inputs → finalize (prove) → submit.
   console.log("balancing and signing transaction...");
   const recipe = await balanceWhileDustGenerates(facade, () =>
-    facade.balanceUnprovenTransaction(
-      tx,
-      { shieldedSecretKeys: keys.shieldedSecretKeys, dustSecretKey: keys.dustSecretKey },
-      { ttl: new Date(Date.now() + RECIPE_TTL_MS) },
-    ),
+    facade.balanceUnprovenTransaction(tx, { ttl: new Date(Date.now() + TRANSACTION_TTL_MS) }),
   );
   const signed = await facade.signRecipe(recipe, keys.unshieldedKeystore.signDataAsync);
   console.log("proving transaction (proof server, can take minutes)...");
@@ -408,7 +509,7 @@ export async function submitUnprovenTransaction(
  * token), so no token constant is hard-coded.
  *
  * @param facade - A started, synced, dust-generating wallet facade (the funder).
- * @param keys - The funder's key material, for balancing and signing.
+ * @param keys - The funder's key material, for signing the balancing inputs.
  * @param state - The funder's synced state, read for its NIGHT token type.
  * @param toUnshieldedAddress - The recipient's unshielded address (bech32m, network-prefixed).
  * @param networkId - The network both wallets live on (decodes the address).
@@ -432,19 +533,14 @@ export async function transferNight(
     UnshieldedAddress,
     networkId,
   );
-  const ttl = new Date(Date.now() + RECIPE_TTL_MS);
-  const secretKeys = {
-    shieldedSecretKeys: keys.shieldedSecretKeys,
-    dustSecretKey: keys.dustSecretKey,
-  };
+  const ttl = new Date(Date.now() + TRANSACTION_TTL_MS);
   // Keep the reserved NIGHT inputs in one transfer throughout fee retries.
   const transfer = await facade.transferTransaction(
     [{ type: "unshielded", outputs: [{ type: nightTokenType, receiverAddress, amount }] }],
-    secretKeys,
     { ttl, payFees: false },
   );
   const recipe = await balanceWhileDustGenerates(facade, () =>
-    facade.balanceUnprovenTransaction(transfer.transaction, secretKeys, {
+    facade.balanceUnprovenTransaction(transfer.transaction, {
       ttl,
       tokenKindsToBalance: ["dust"],
     }),
@@ -519,47 +615,276 @@ export async function registerNightForDustGeneration(
 }
 
 /**
- * Run `fn` against a started-and-synced {@link WalletFacade}, then stop the
- * facade — even when `fn` throws. The one place the start / wait-for-sync /
- * stop boilerplate lives.
+ * Run `fn` against a wallet opened with {@link openSyncedWallet}, then stop
+ * it (writing its cache) even when `fn` throws.
  *
  * @param keys - The account to open the facade for (see {@link deriveAccountKeys}).
  * @param config - The stack the facade connects to.
+ * @param label - The wallet's role name, which names its cache and its log lines.
+ * @param env - The environment holding the wallet's cache path variable.
  * @param fn - Work to run with the live facade; receives the synced state for balance checks.
  * @param options - Optional facade tuning knobs (see {@link WalletFacadeOptions}).
  * @returns Whatever `fn` returns.
- * @throws {Error} Whatever {@link initialiseWalletFacade}, the facade start/sync, or `fn` throws.
+ * @throws {Error} Whatever {@link openSyncedWallet} or `fn` throws.
  */
 export async function withSyncedWalletFacade<T>(
   keys: AccountKeys,
   config: MidnightNodeConfig,
+  label: string,
+  env: Record<string, string | undefined>,
   fn: (facade: WalletFacade, state: FacadeState) => Promise<T>,
   options: WalletFacadeOptions = {},
 ): Promise<T> {
-  const facade = await initialiseWalletFacade(keys, config, options);
-  await facade.start(keys.shieldedSecretKeys, keys.dustSecretKey);
+  const wallet = await openSyncedWallet({ keys, config, label, env, options });
   try {
-    const state = await waitForSyncedStateLogging(facade, "wallet", config);
-    return await fn(facade, state);
+    return await fn(wallet.facade, await wallet.facade.waitForSyncedState());
   } finally {
-    await facade.stop().catch(() => undefined);
+    await wallet.stop();
   }
+}
+
+/** A wallet {@link openSyncedWallet} opened: started, synced and keeping its cache current. */
+export interface OpenedWallet extends RegisteredWallet {
+  /** Write the wallet's cache one last time and stop the facade. Never rejects. */
+  stop(): Promise<void>;
+}
+
+/**
+ * Prove a validated cache's snapshots restorable before any facade is
+ * built: each sub-wallet snapshot through its wallet's `tryRestore`, the
+ * history through the storage's, and the lifecycle records through their
+ * deserialiser. The trial sub-wallets are stopped again.
+ *
+ * @param envelope - The validated cache.
+ * @param config - The endpoints the facade will connect to.
+ * @param options - Facade tuning, see {@link WalletFacadeOptions}.
+ * @returns The restored state, or the refusal naming the unreadable part.
+ */
+async function restoreWalletState(
+  envelope: WalletCacheEnvelope,
+  config: MidnightNodeConfig,
+  options: WalletFacadeOptions,
+): Promise<RestoredWalletState | WalletCacheRefusal> {
+  const { snapshots } = envelope;
+  const unreadable = (part: string, reason: string): WalletCacheRefusal => ({
+    rejection: WalletCacheRejection.SnapshotUnreadable,
+    detail: `the ${part} snapshot cannot be restored: ${reason}`,
+  });
+  const history = InMemoryTransactionHistoryStorage.tryRestore(
+    snapshots.transactionHistory,
+    WalletEntrySchema,
+    mergeWalletEntries,
+  );
+  if (Either.isLeft(history)) return unreadable("transaction history", history.left.message);
+  const cfg = WalletFacade.resolveConfiguration(
+    facadeConfiguration(config, options, history.right),
+  );
+  const lifecycle = Lifecycle.deserialize(
+    snapshots.transactionLifecycle,
+    lifecycleTransactionTraits(cfg.forks.v9),
+  );
+  if (Either.isLeft(lifecycle)) return unreadable("transaction lifecycle", lifecycle.left.message);
+  const shielded = shieldedWalletClass(cfg).tryRestore(snapshots.shielded);
+  const unshielded = UnshieldedWallet(cfg).tryRestore(snapshots.unshielded);
+  const dust = dustWalletClass(cfg, options).tryRestore(snapshots.dust);
+  await Promise.all([
+    Either.isRight(shielded) ? shielded.right.stop() : undefined,
+    Either.isRight(unshielded) ? unshielded.right.stop() : undefined,
+    Either.isRight(dust) ? dust.right.stop() : undefined,
+  ]);
+  if (Either.isLeft(shielded)) return unreadable("shielded", shielded.left.message);
+  if (Either.isLeft(unshielded)) return unreadable("unshielded", unshielded.left.message);
+  if (Either.isLeft(dust)) return unreadable("dust", dust.left.message);
+  return {
+    snapshots,
+    savedAt: envelope.savedAt,
+    history: history.right,
+    lifecycle: lifecycle.right,
+  };
+}
+
+/**
+ * Validate a cache file's text for the wallet being opened, without acting
+ * on the outcome: the offline checks of {@link checkWalletCacheEnvelope},
+ * the chain checks of {@link checkWalletCacheChain}, then a trial restore of
+ * every snapshot through the wallet SDK.
+ *
+ * @param text - The cache file's contents.
+ * @param keys - The wallet's key material.
+ * @param config - The stack the facade will connect to.
+ * @param options - Facade tuning, see {@link WalletFacadeOptions}.
+ * @param chain - Reads the wallet's chain.
+ * @returns The restored state, or the first refusal.
+ * @throws {Error} If the chain cannot be reached, which says nothing about the cache.
+ */
+export async function validateWalletCache(
+  text: string,
+  keys: AccountKeys,
+  config: MidnightNodeConfig,
+  options: WalletFacadeOptions,
+  chain: WalletCacheChain,
+): Promise<RestoredWalletState | WalletCacheRefusal> {
+  const checked = checkWalletCacheEnvelope(text, {
+    networkId: config.networkId,
+    addresses: deriveAddresses(keys, config.networkId),
+    coinPublicKey: keys.shieldedSecretKeys.coinPublicKey,
+    encryptionPublicKey: keys.shieldedSecretKeys.encryptionPublicKey,
+    dustPublicKey: keys.dustSecretKey.publicKey,
+    skipLedgerV8DustHistory: skipsLedgerV8DustHistory(options),
+  });
+  if (!("envelope" in checked)) return checked;
+  const offChain = await checkWalletCacheChain(checked.envelope, chain);
+  if (offChain !== undefined) return offChain;
+  return restoreWalletState(checked.envelope, config, options);
+}
+
+/**
+ * Load a wallet's cache: read it, {@link validateWalletCache} it and act on
+ * the outcome, logging it. A refused cache at the default path is deleted
+ * so the wallet syncs from scratch, and one at an explicit path throws. A
+ * chain that cannot be reached throws and leaves the file in place,
+ * whatever its path.
+ *
+ * @param location - Where the cache file lives.
+ * @param keys - The wallet's key material.
+ * @param config - The stack the facade will connect to.
+ * @param options - Facade tuning, see {@link WalletFacadeOptions}.
+ * @param chain - Reads the wallet's chain.
+ * @param label - The wallet's role name, for the log lines.
+ * @returns The restored state, or undefined when the wallet syncs from scratch.
+ * @throws {WalletCacheInvalidError} If an explicitly named cache is refused.
+ * @throws {Error} If the file exists but cannot be read, or the chain cannot be reached.
+ */
+export async function loadWalletCache(
+  location: WalletCacheLocation,
+  keys: AccountKeys,
+  config: MidnightNodeConfig,
+  options: WalletFacadeOptions,
+  chain: WalletCacheChain,
+  label: string,
+): Promise<RestoredWalletState | undefined> {
+  const text = await readWalletCacheText(location, label);
+  if (text === undefined) return undefined;
+  const validated = await validateWalletCache(text, keys, config, options, chain);
+  if (!("snapshots" in validated)) return refuseWalletCache(location, validated, label);
+  console.log(
+    `${label} wallet: restored from cache ${location.displayPath} (saved ${validated.savedAt})`,
+  );
+  return validated;
+}
+
+/**
+ * Serialise a running facade's state for its cache.
+ *
+ * @param facade - The running facade.
+ * @param history - The transaction history the facade keeps.
+ * @returns The snapshots.
+ */
+async function captureWalletSnapshots(
+  facade: WalletFacade,
+  history: WalletHistoryStorage,
+): Promise<WalletCacheSnapshots> {
+  const [shielded, unshielded, dust, transactionHistory, transactionLifecycle] = await Promise.all([
+    facade.shielded.serializeState(),
+    facade.unshielded.serializeState(),
+    facade.dust.serializeState(),
+    history.serialize(),
+    facade.transactionLifecycleService.serializeState(),
+  ]);
+  return { shielded, unshielded, dust, transactionHistory, transactionLifecycle };
+}
+
+/**
+ * Wire up the WalletFacade for the given keys and connection config, fresh
+ * or from a cache's restored state. This only constructs the three
+ * sub-wallets: it does NOT start syncing.
+ *
+ * @param keys - The derived role keys the facade drives.
+ * @param config - The endpoints the facade connects to.
+ * @param options - Facade tuning, see {@link WalletFacadeOptions}.
+ * @param history - The transaction history the facade keeps, the restored one when restoring.
+ * @param restored - The cache's restored state, or undefined for a fresh wallet.
+ * @returns The constructed facade, not yet syncing.
+ */
+function initialiseWalletFacade(
+  keys: AccountKeys,
+  config: MidnightNodeConfig,
+  options: WalletFacadeOptions,
+  history: WalletHistoryStorage,
+  restored: RestoredWalletState | undefined,
+): Promise<WalletFacade> {
+  return WalletFacade.init({
+    configuration: facadeConfiguration(config, options, history),
+    ...(restored === undefined
+      ? {}
+      : {
+          transactionLifecycleService: (cfg, deps) =>
+            TransactionLifecycleServiceImpl.init({
+              txTraits: lifecycleTransactionTraits(cfg.forks.v9),
+              initialState: restored.lifecycle,
+              configuration: cfg,
+              clock: deps.clock,
+            }),
+        }),
+    shielded: (cfg) =>
+      restored === undefined
+        ? shieldedWalletClass(cfg).startWithSeed(keys.seeds.shielded)
+        : shieldedWalletClass(cfg).restore(restored.snapshots.shielded),
+    unshielded: (cfg) =>
+      restored === undefined
+        ? UnshieldedWallet(cfg).startWithPublicKey(
+            UnshieldedPublicKey.fromKeyStore(keys.unshieldedKeystore),
+          )
+        : UnshieldedWallet(cfg).restore(restored.snapshots.unshielded),
+    dust: (cfg) =>
+      restored === undefined
+        ? dustWalletClass(cfg, options).startWithSeed(
+            keys.seeds.dust,
+            ledger.LedgerParameters.initialParameters().dust,
+          )
+        : dustWalletClass(cfg, options).restore(restored.snapshots.dust),
+  });
 }
 
 // How often a sync in progress reports itself.
 const SYNC_HEARTBEAT_MS = 10_000;
 
+/** The unshielded sync facts {@link unshieldedSyncPosition} reports on. */
+export type UnshieldedSyncProgress = Pick<
+  FacadeState["unshielded"]["progress"],
+  "appliedId" | "highestTransactionId" | "isConnected" | "indexerLiveness"
+>;
+
 /**
- * One sub-wallet's sync position as "applied/highest", the two indices every
- * sub-wallet's progress record carries under its own field names.
+ * The unshielded wallet's sync position for the heartbeat. It follows one
+ * address's transactions, so its head arrives with the indexer's first
+ * progress frame for that address, and it reports synced only once the
+ * indexer's height also agrees with the node's finalized head.
  *
- * @param applied - The index the sub-wallet has applied up to.
- * @param highest - The highest index the indexer reports.
- * @returns The position, with a percentage once the highest index is known.
+ * @param progress - The unshielded wallet's progress record.
+ * @returns What the wallet has applied, or what it is waiting for.
  */
-function syncPosition(applied: bigint, highest: bigint): string {
-  if (highest <= 0n) return `${String(applied)}/?`;
-  return `${String(applied)}/${String(highest)} (${String((applied * 100n) / highest)}%)`;
+export function unshieldedSyncPosition(progress: UnshieldedSyncProgress): string {
+  if (!progress.isConnected) return "waiting for the indexer's first progress frame";
+  const position =
+    progress.highestTransactionId <= 0n
+      ? "no transactions for this address"
+      : syncPosition(progress.appliedId, progress.highestTransactionId);
+  const liveness = progress.indexerLiveness;
+  switch (liveness._tag) {
+    case "Unknown":
+      return `${position}, node head check pending`;
+    case "Unavailable":
+      return `${position}, node head check failed ${String(liveness.consecutiveFailures)} time(s)`;
+    case "Behind":
+      return `${position}, indexer ${String(liveness.lag)} block(s) behind the node`;
+    case "WrongNetwork":
+      return `${position}, indexer and node disagree on block ${String(liveness.height)}`;
+    case "Skipped":
+    case "InSync":
+    case "Ahead":
+      return position;
+  }
 }
 
 /**
@@ -579,7 +904,7 @@ async function waitForSyncedStateLogging(
 ): Promise<FacadeState> {
   const started = Date.now();
   const elapsed = (): string => `${String(Math.round((Date.now() - started) / 1000))}s`;
-  console.log(`syncing ${label} wallet (indexer: ${config.indexerUrl})...`);
+  console.log(`syncing ${label} wallet (indexer: ${redactUrlQuery(config.indexerUrl)})...`);
   let latest: FacadeState | undefined;
   const subscription = facade.state().subscribe({
     next: (state) => {
@@ -590,9 +915,9 @@ async function waitForSyncedStateLogging(
     const position =
       latest === undefined
         ? "no state yet"
-        : `shielded ${syncPosition(latest.shielded.progress.appliedIndex, latest.shielded.progress.highestIndex)}, ` +
-          `dust ${syncPosition(latest.dust.progress.appliedIndex, latest.dust.progress.highestIndex)}, ` +
-          `unshielded ${syncPosition(latest.unshielded.progress.appliedId, latest.unshielded.progress.highestTransactionId)}`;
+        : `shielded ${syncPosition(latest.shielded.progress.appliedIndex, latest.shielded.progress.highestRelevantWalletIndex)}, ` +
+          `dust ${syncPosition(latest.dust.progress.appliedIndex, latest.dust.progress.highestRelevantWalletIndex)}, ` +
+          `unshielded ${unshieldedSyncPosition(latest.unshielded.progress)}`;
     console.log(`  ${label} wallet still syncing after ${elapsed()}: ${position}`);
   }, SYNC_HEARTBEAT_MS);
   try {
@@ -605,11 +930,104 @@ async function waitForSyncedStateLogging(
   }
 }
 
+/** What {@link openSyncedWallet} opens a wallet from. */
+export interface OpenWalletParams {
+  /** The wallet's key material (see {@link deriveAccountKeys}). */
+  readonly keys: AccountKeys;
+  /** The stack the facade connects to. */
+  readonly config: MidnightNodeConfig;
+  /** The wallet's role name, which names its cache (see {@link walletCacheEnvVar}) and its log lines. */
+  readonly label: string;
+  /** The environment holding the wallet's cache path variable. */
+  readonly env: Record<string, string | undefined>;
+  /** Facade tuning, see {@link WalletFacadeOptions}. */
+  readonly options?: WalletFacadeOptions;
+  /** Where the repository root search for the default cache path starts, the process's working directory when left out. */
+  readonly workingDirectory?: string;
+}
+
+/**
+ * Open a wallet started and synced, resuming from its cache file when a
+ * valid one exists (see {@link resolveWalletCacheLocation} and
+ * {@link loadWalletCache}), and keep that file current while it runs: on
+ * an interval, once when the first sync completes, and on
+ * {@link OpenedWallet.stop}.
+ *
+ * @param params - The wallet to open, see {@link OpenWalletParams}.
+ * @returns The opened wallet.
+ * @throws {WalletCacheInvalidError} If the wallet's explicitly named cache is refused.
+ * @throws {Error} If the cache file or the chain anchor cannot be read, a deployed network's indexer is behind the cache, or building, starting or syncing the facade fails.
+ */
+export async function openSyncedWallet(params: OpenWalletParams): Promise<OpenedWallet> {
+  const { keys, config, label, env, options = {} } = params;
+  const addresses = deriveAddresses(keys, config.networkId);
+  const location = resolveWalletCacheLocation(
+    env,
+    label,
+    config.networkId,
+    addresses,
+    params.workingDirectory ?? process.cwd(),
+  );
+  const chain = indexerWalletCacheChain(config.indexerUrl);
+  let restored: RestoredWalletState | undefined;
+  let chainAnchor: WalletChainAnchor | undefined;
+  if (location === undefined) {
+    console.log(
+      `${label} wallet: no repository root to keep a cache in and ${walletCacheEnvVar(label)} unset, syncing from scratch`,
+    );
+  } else {
+    restored = await loadWalletCache(location, keys, config, options, chain, label);
+    chainAnchor = await readChainAnchor(chain);
+    if (chainAnchor === undefined) {
+      console.log(
+        `${label} wallet: the indexer holds no block past genesis to anchor a cache to, running without one`,
+      );
+    }
+  }
+
+  const history =
+    restored?.history ??
+    new InMemoryTransactionHistoryStorage(WalletEntrySchema, mergeWalletEntries);
+  const facade = await initialiseWalletFacade(keys, config, options, history, restored);
+  const writer =
+    location === undefined || chainAnchor === undefined
+      ? undefined
+      : new WalletCacheWriter(
+          location,
+          {
+            formatVersion: WALLET_CACHE_FORMAT_VERSION,
+            networkId: config.networkId,
+            addresses,
+            chainAnchor,
+            skipLedgerV8DustHistory: skipsLedgerV8DustHistory(options),
+          },
+          () => captureWalletSnapshots(facade, history),
+          label,
+          restored?.snapshots,
+        );
+  const stop = async (): Promise<void> => {
+    await writer?.stop();
+    await facade.stop().catch(() => undefined);
+  };
+  try {
+    await facade.start(keys.seeds);
+    writer?.start();
+    await waitForSyncedStateLogging(facade, label, config);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  if (writer !== undefined && location !== undefined && (await writer.flush(true))) {
+    console.log(`${label} wallet: cache written to ${location.displayPath} on sync completion`);
+  }
+  return { label, keys, facade, stop };
+}
+
 /** A wallet a {@link WalletRegistry} holds started and synced. */
 export interface RegisteredWallet {
   /** The wallet's role name, as logged. */
   readonly label: string;
-  /** The wallet's key material, for balancing and signing. */
+  /** The wallet's key material, for starting the facade and signing. */
   readonly keys: AccountKeys;
   /** The started facade. Later `waitForSyncedState()` calls catch it up incrementally. */
   readonly facade: WalletFacade;
@@ -637,14 +1055,16 @@ export function walletRegistryKey(seed: string): string {
  * every facade once, at the end.
  */
 export class WalletRegistry {
-  private readonly wallets = new Map<string, Promise<RegisteredWallet>>();
+  private readonly wallets = new Map<string, Promise<OpenedWallet>>();
 
   /**
    * @param config - The stack every facade in the registry connects to.
+   * @param env - The environment holding each wallet's cache path variable.
    * @param options - Facade tuning passed to every facade built here.
    */
   constructor(
     readonly config: MidnightNodeConfig,
+    private readonly env: Record<string, string | undefined>,
     private readonly options: WalletFacadeOptions = {},
   ) {}
 
@@ -669,22 +1089,19 @@ export class WalletRegistry {
     return opened;
   }
 
-  private async open(seed: string, label: string): Promise<RegisteredWallet> {
-    const keys = deriveAccountKeys(seed, this.config.networkId);
-    const facade = await initialiseWalletFacade(keys, this.config, this.options);
-    await facade.start(keys.shieldedSecretKeys, keys.dustSecretKey);
-    try {
-      await waitForSyncedStateLogging(facade, label, this.config);
-    } catch (error) {
-      await facade.stop().catch(() => undefined);
-      throw error;
-    }
-    return { label, keys, facade };
+  private open(seed: string, label: string): Promise<OpenedWallet> {
+    return openSyncedWallet({
+      keys: deriveAccountKeys(seed, this.config.networkId),
+      config: this.config,
+      label,
+      env: this.env,
+      options: this.options,
+    });
   }
 
   /**
-   * Stop every facade the registry opened. Safe to call more than once and
-   * with nothing opened.
+   * Stop every facade the registry opened, writing each wallet's cache.
+   * Safe to call more than once and with nothing opened.
    */
   async close(): Promise<void> {
     const opened = [...this.wallets.values()];
@@ -692,7 +1109,7 @@ export class WalletRegistry {
     await Promise.all(
       opened.map(async (pending) => {
         const wallet = await pending.catch(() => undefined);
-        await wallet?.facade.stop().catch(() => undefined);
+        await wallet?.stop();
       }),
     );
   }

@@ -1,13 +1,18 @@
 // Unit tests for the constants.ts table surgery behind the
-// record-contract-address entrypoint: the network gate, the scoped row
-// rewrite, and its lockstep with the real constants.ts source.
+// record-contract-address entrypoint: the contract and network gates, the
+// scoped row rewrite, and its lockstep with the real constants.ts source.
 
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
 import { contractAddressFromHex, type DeployedNetwork, MidnightNetwork } from "../src/index.ts";
-import { parseDeployedNetwork, recordContractAddress } from "../src/record-contract-address.ts";
+import {
+  parseDeployedNetwork,
+  parsePublishedContract,
+  PublishedContract,
+  recordContractAddress,
+} from "../src/record-contract-address.ts";
 
 const ADDRESS_HEX = "1df4ce25fc9f9c03dc6f4d0eb12ddf3d0db094995d4c70aca1142eebb3b77a5d";
 const ADDRESS = contractAddressFromHex(ADDRESS_HEX);
@@ -19,7 +24,6 @@ const UNRECORDED = contractAddressFromHex(UNRECORDED_HEX);
 
 describe("parseDeployedNetwork", () => {
   it.each([
-    ["stagenet", MidnightNetwork.Stagenet],
     ["preview", MidnightNetwork.Preview],
     ["preprod", MidnightNetwork.Preprod],
     ["mainnet", MidnightNetwork.Mainnet],
@@ -30,69 +34,133 @@ describe("parseDeployedNetwork", () => {
   it.each([
     ["the local standalone stack", "undeployed"],
     ["an unknown id", "nope"],
-    ["a member name instead of an id", "Stagenet"],
+    ["a member name instead of an id", "Preview"],
   ])("rejects %s", (_name, networkId) => {
     expect(() => parseDeployedNetwork(networkId)).toThrow(
-      /expected one of stagenet, preview, preprod, mainnet/,
+      /expected one of preview, preprod, mainnet/,
+    );
+  });
+});
+
+describe("parsePublishedContract", () => {
+  it.each([
+    ["signet-signer", PublishedContract.SignetSigner],
+    ["signet-responder", PublishedContract.SignetResponder],
+  ])("accepts %s", (name, expected) => {
+    expect(parsePublishedContract(name)).toBe(expected);
+  });
+
+  it.each([
+    ["an unpublished contract", "test-caller-contract"],
+    ["a member name instead of a name", "SignetResponder"],
+  ])("rejects %s", (_name, name) => {
+    expect(() => parsePublishedContract(name)).toThrow(
+      /expected one of signet-signer, signet-responder/,
     );
   });
 });
 
 describe("recordContractAddress", () => {
-  // A cut-down constants.ts: the sibling table keyed by the same members, then
-  // the address table with one row already filled.
+  // A cut-down constants.ts: a table keyed by the same members, then both
+  // address tables, the signet signer's with one row already filled.
   const ROOT_KEYS_TABLE = `const mpcRootPublicKeys: Record<DeployedNetwork, string> = {
-  [MidnightNetwork.Stagenet]: "",
   [MidnightNetwork.Preview]: "",
   [MidnightNetwork.Preprod]: "",
   [MidnightNetwork.Mainnet]: "",
 };
 `;
-  const ADDRESS_TABLE = `const signetContractAddresses: Record<DeployedNetwork, string> = {
-  [MidnightNetwork.Stagenet]: "",
+  const ADDRESS_TABLE = `const signerContractAddresses: Record<DeployedNetwork, string> = {
   [MidnightNetwork.Preview]: "${EXISTING_HEX}",
   [MidnightNetwork.Preprod]: "",
   [MidnightNetwork.Mainnet]: "",
 };
 `;
-  const SOURCE = ROOT_KEYS_TABLE + "\n" + ADDRESS_TABLE;
+  const RESPONDER_TABLE = `const responderContractAddresses: Record<DeployedNetwork, string> = {
+  [MidnightNetwork.Preview]: "",
+  [MidnightNetwork.Preprod]: "",
+  [MidnightNetwork.Mainnet]: "",
+};
+`;
+  const SOURCE = ROOT_KEYS_TABLE + "\n" + ADDRESS_TABLE + "\n" + RESPONDER_TABLE;
 
   interface Case {
     name: string;
-    network: MidnightNetwork.Stagenet | MidnightNetwork.Preview;
+    contract: PublishedContract;
+    network: MidnightNetwork.Preview | MidnightNetwork.Preprod;
     previousEntry: string;
     entry: string;
+    /** The whole source after the rewrite. */
+    expectedSource: string;
   }
 
   const CASES: Case[] = [
     {
-      name: "fills an empty row",
-      network: MidnightNetwork.Stagenet,
-      previousEntry: '[MidnightNetwork.Stagenet]: ""',
-      entry: `[MidnightNetwork.Stagenet]: "${ADDRESS_HEX}"`,
+      name: "fills an empty signet signer row",
+      contract: PublishedContract.SignetSigner,
+      network: MidnightNetwork.Preprod,
+      previousEntry: '[MidnightNetwork.Preprod]: ""',
+      entry: `[MidnightNetwork.Preprod]: "${ADDRESS_HEX}"`,
+      expectedSource:
+        ROOT_KEYS_TABLE +
+        "\n" +
+        ADDRESS_TABLE.replace(
+          '[MidnightNetwork.Preprod]: ""',
+          `[MidnightNetwork.Preprod]: "${ADDRESS_HEX}"`,
+        ) +
+        "\n" +
+        RESPONDER_TABLE,
     },
     {
-      name: "replaces a filled row",
+      name: "replaces a filled signet signer row",
+      contract: PublishedContract.SignetSigner,
       network: MidnightNetwork.Preview,
       previousEntry: `[MidnightNetwork.Preview]: "${EXISTING_HEX}"`,
       entry: `[MidnightNetwork.Preview]: "${ADDRESS_HEX}"`,
+      expectedSource:
+        ROOT_KEYS_TABLE +
+        "\n" +
+        ADDRESS_TABLE.replace(EXISTING_HEX, ADDRESS_HEX) +
+        "\n" +
+        RESPONDER_TABLE,
+    },
+    {
+      name: "fills a responder row",
+      contract: PublishedContract.SignetResponder,
+      network: MidnightNetwork.Preview,
+      previousEntry: '[MidnightNetwork.Preview]: ""',
+      entry: `[MidnightNetwork.Preview]: "${ADDRESS_HEX}"`,
+      expectedSource:
+        ROOT_KEYS_TABLE +
+        "\n" +
+        ADDRESS_TABLE +
+        "\n" +
+        RESPONDER_TABLE.replace(
+          '[MidnightNetwork.Preview]: ""',
+          `[MidnightNetwork.Preview]: "${ADDRESS_HEX}"`,
+        ),
     },
   ];
 
-  it.each(CASES)("$name, touching nothing else", ({ network, previousEntry, entry }) => {
-    const recorded = recordContractAddress(SOURCE, network, ADDRESS);
-    expect(recorded.previousEntry).toBe(previousEntry);
-    expect(recorded.entry).toBe(entry);
-    expect(recorded.source).toBe(
-      ROOT_KEYS_TABLE + "\n" + ADDRESS_TABLE.replace(previousEntry, entry),
-    );
-  });
+  it.each(CASES)(
+    "$name, touching nothing else",
+    ({ contract, network, previousEntry, entry, expectedSource }) => {
+      const recorded = recordContractAddress(SOURCE, contract, network, ADDRESS);
+      expect(recorded.previousEntry).toBe(previousEntry);
+      expect(recorded.entry).toBe(entry);
+      expect(recorded.source).toBe(expectedSource);
+    },
+  );
 
   it("normalises a 0x-prefixed uppercase address to bare lowercase hex", () => {
     const address = contractAddressFromHex(`0x${ADDRESS_HEX.toUpperCase()}`);
-    expect(recordContractAddress(SOURCE, MidnightNetwork.Stagenet, address).entry).toBe(
-      `[MidnightNetwork.Stagenet]: "${ADDRESS_HEX}"`,
-    );
+    expect(
+      recordContractAddress(
+        SOURCE,
+        PublishedContract.SignetSigner,
+        MidnightNetwork.Preprod,
+        address,
+      ).entry,
+    ).toBe(`[MidnightNetwork.Preprod]: "${ADDRESS_HEX}"`);
   });
 
   interface ThrowCase {
@@ -105,7 +173,7 @@ describe("recordContractAddress", () => {
     {
       name: "no address table",
       source: ROOT_KEYS_TABLE,
-      expectedMessage: /no "signetContractAddresses" table/,
+      expectedMessage: /no "signerContractAddresses" table/,
     },
     {
       name: "an unclosed address table",
@@ -115,45 +183,52 @@ describe("recordContractAddress", () => {
     {
       name: "a table without the network's row",
       source:
-        ROOT_KEYS_TABLE + "\n" + ADDRESS_TABLE.replace('[MidnightNetwork.Stagenet]: "",\n', ""),
-      expectedMessage: /expected exactly one stagenet row in signetContractAddresses, found 0/,
+        ROOT_KEYS_TABLE + "\n" + ADDRESS_TABLE.replace('[MidnightNetwork.Preprod]: "",\n', ""),
+      expectedMessage: /expected exactly one preprod row in signerContractAddresses, found 0/,
     },
     {
       name: "a table with the network's row twice",
       source:
         ROOT_KEYS_TABLE +
         "\n" +
-        ADDRESS_TABLE.replace('""', '"",\n  [MidnightNetwork.Stagenet]: ""'),
-      expectedMessage: /expected exactly one stagenet row in signetContractAddresses, found 2/,
+        ADDRESS_TABLE.replace('""', '"",\n  [MidnightNetwork.Preprod]: ""'),
+      expectedMessage: /expected exactly one preprod row in signerContractAddresses, found 2/,
     },
   ];
 
   it.each(THROW_CASES)("throws on $name", ({ source, expectedMessage }) => {
-    expect(() => recordContractAddress(source, MidnightNetwork.Stagenet, ADDRESS)).toThrow(
-      expectedMessage,
-    );
+    expect(() =>
+      recordContractAddress(
+        source,
+        PublishedContract.SignetSigner,
+        MidnightNetwork.Preprod,
+        ADDRESS,
+      ),
+    ).toThrow(expectedMessage);
   });
 
   // Lockstep with the file the entrypoint edits: the fixture above mirrors its
   // shape, and this pins the real source to the same shape.
-  it("rewrites every deployed network's row of the real constants.ts", () => {
-    const real = readFileSync(new URL("../src/constants.ts", import.meta.url), "utf8");
-    expect(real).not.toContain(UNRECORDED_HEX);
-    const rootKeysTable = real.slice(
-      real.indexOf("const mpcRootPublicKeys"),
-      real.indexOf("const signetContractAddresses"),
-    );
-    const networks: DeployedNetwork[] = [
-      MidnightNetwork.Stagenet,
-      MidnightNetwork.Preview,
-      MidnightNetwork.Preprod,
-      MidnightNetwork.Mainnet,
-    ];
-    for (const network of networks) {
-      const recorded = recordContractAddress(real, network, UNRECORDED);
-      expect(recorded.source).toContain(recorded.entry);
-      expect(recorded.source.split(UNRECORDED_HEX)).toHaveLength(2);
-      expect(recorded.source).toContain(rootKeysTable);
-    }
-  });
+  it.each(Object.values(PublishedContract))(
+    "rewrites every deployed network's %s row of the real constants.ts",
+    (contract) => {
+      const real = readFileSync(new URL("../src/constants.ts", import.meta.url), "utf8");
+      expect(real).not.toContain(UNRECORDED_HEX);
+      const rootKeysTable = real.slice(
+        real.indexOf("const mpcRootPublicKeys"),
+        real.indexOf("const signerContractAddresses"),
+      );
+      const networks: DeployedNetwork[] = [
+        MidnightNetwork.Preview,
+        MidnightNetwork.Preprod,
+        MidnightNetwork.Mainnet,
+      ];
+      for (const network of networks) {
+        const recorded = recordContractAddress(real, contract, network, UNRECORDED);
+        expect(recorded.source).toContain(recorded.entry);
+        expect(recorded.source.split(UNRECORDED_HEX)).toHaveLength(2);
+        expect(recorded.source).toContain(rootKeysTable);
+      }
+    },
+  );
 });

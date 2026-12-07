@@ -1,11 +1,10 @@
 # Sig Network Midnight Integration
 
-The [Sig Network](https://sig.network) [Distributed MPC](https://github.com/sig-net/mpc) integration for the [Midnight Blockchain](https://midnight.network) allows contracts on Midnight to execute arbitrary transactions on foreign blockchains.
+> **Bringing Night Mode to other blockchains.** This integration lets a Midnight contract drive transactions on foreign chains through the Sig Network MPC, so applications keep Midnight's privacy while acting anywhere else.
 
-> ## 🚧 Under Construction 🚧
->
-> This Integration is still Under Construction.
-> Use at your own risk and expect rapid iteration.
+This project integrates with the Midnight Network.
+
+The [Sig Network](https://sig.network) [Distributed MPC](https://github.com/sig-net/mpc) integration for the [Midnight Blockchain](https://midnight.network) allows contracts on Midnight to execute arbitrary transactions on foreign blockchains.
 
 It achieves this by exposing the MPC's [sign bidirectional flow](#sign-bidirectional-protocol-flow) to contracts on Midnight.
 
@@ -13,9 +12,12 @@ This repository contains the pieces that make that flow available on Midnight:
 - [Client-agnostic Compact and TS SDK](./packages/signet-midnight/README.md)
   - For Midnight Contract and dApp builders to integrate with Sig Network
   - Located in `packages/signet-midnight`
-- [Sig Network Protocol Singleton Contract](./packages/signet-contract/README.md)
+- [Sig Network Signer Contract](./packages/signet-signer/README.md)
   - The protocol contract that integrating Midnight contracts communicate with via cross contract call
-  - Located in `packages/signet-contract`
+  - Located in `packages/signet-signer`
+- [Sig Network Responder Contract](./packages/signet-responder/README.md)
+  - The contract the MPC posts its responses to: its `respond` and `respondBidirectional` circuits, proven with MinoCrab-compiled circuits
+  - Located in `packages/signet-responder`
 - Two test caller contracts: one exercises the protocol end to end, the other is a simulator-only fixture for the chunked ledger layout
   - Located in `packages/test-caller-contract` & `packages/test-caller-contract-20-field`
 
@@ -32,14 +34,14 @@ The protocol is best understood in 5 steps:
 ![The sign bidirectional protocol flow: five steps between a dApp, contracts on Midnight, the Sig Network MPC and a foreign blockchain](./docs/sign-bidirectional-flow.drawio.png)
 
 - **1.** A user interacts with a dApp, which starts a cross chain interaction by calling a circuit on a contract on Midnight that has integrated with Sig Network.
-   - The integrating contract constructs a **[SignBidirectionalEventV1](./packages/signet-midnight/src/Signet.compact#L89)** (aka. signature request) which it stores in its ledger's **[SignBidirectionalEventMapV1](./packages/signet-midnight/src/Signet.compact#L242)** against the associated **[RequestId](./packages/signet-midnight/src/Signet.compact#L206)** (hash of the request's keyVersion, sender, path, algo, txParamType, txParamsDigest and executionDest). The **SignBidirectionalEvent** contains the fields of a transaction destined for a foreign blockchain, as well as a path property which the Sig Network Distributed MPC uses to derive a **Request Signing Key** to sign the transaction (see [Derived Keys](#derived-keys) for more on this key).
-   - Then the integrating contract performs a cross contract call to the [`signBidirectional`](./packages/signet-contract/src/signet-contract.compact#L31) circuit on the [**Sig Network Singleton** contract](./packages/signet-contract/src/signet-contract.compact) which emits a `SignBidirectionalEvent` contract event carrying the [**SignBidirectionalEventNotification**](./packages/signet-midnight/src/Signet.compact#L263). The **SignBidirectionalEventNotification** carries the address of the integrating client contract and the ledger location of its request map, and the **RequestId** travels beside it as `signBidirectional`'s first argument, so the emitted event gives the MPC everything it needs to find the stored **SignBidirectionalEvent** signature request.
-- **2.** The MPC network, watching for events on the Singleton contract, picks up the emitted `SignBidirectionalEvent` contract event, which carries the **SignBidirectionalEventNotification**, and honours the signature request it points to.
+   - The integrating contract constructs a **[SignBidirectionalEventV1](./packages/signet-midnight/src/Signet.compact#L89)** (aka. signature request) which it stores in its ledger's **[SignBidirectionalEventMapV1](./packages/signet-midnight/src/Signet.compact#L239)** against the associated **[RequestId](./packages/signet-midnight/src/Signet.compact#L203)** (hash of the request's keyVersion, sender, path, algo, txParamType, txParamsDigest and executionDest). The **SignBidirectionalEvent** contains the fields of a transaction destined for a foreign blockchain, as well as a path property which the Sig Network Distributed MPC uses to derive a **Request Signing Key** to sign the transaction (see [Derived Keys](#derived-keys) for more on this key).
+   - Then the integrating contract performs a cross contract call to the [`signBidirectional`](./packages/signet-signer/src/signet-signer.compact#L30) circuit on the [**Sig Network Signer** contract](./packages/signet-signer/src/signet-signer.compact) which emits a `SignBidirectionalEvent` contract event carrying the [**SignBidirectionalEventNotification**](./packages/signet-midnight/src/Signet.compact#L260). The **SignBidirectionalEventNotification** carries the address of the integrating client contract and the ledger location of its request map, and the **RequestId** travels beside it as `signBidirectional`'s first argument, so the emitted event gives the MPC everything it needs to find the stored **SignBidirectionalEvent** signature request.
+- **2.** The MPC network, watching for events on the Signer contract, picks up the emitted `SignBidirectionalEvent` contract event, which carries the **SignBidirectionalEventNotification**, and honours the signature request it points to.
   - The MPC verifies the notification before honouring it (see [Sign Bidirectional Event Discovery & Verification](#sign-bidirectional-event-discovery--verification)).
   - The MPC uses the information in the event to find and read the addressed **SignBidirectionalEvent** signature request that the identified Integrating Client Contract stored in its state in step **1.**.
   - It honours the request by constructing the contained foreign blockchain transaction and signing it with the associated **Request Signing Key**, derived for that contract and the path of the signature request.
-  - The signature is then made available on Midnight with the MPC calling the [`respond`](./packages/signet-contract/src/signet-contract.compact#L52) circuit on the **Sig Network Singleton**, emitting a **[SignatureRespondedEventV1](./packages/signet-midnight/src/Signet.compact#L327)**.
-- **3.** The integrating dApp, watching for events on the Singleton contract, picks up the emitted **SignatureRespondedEvent** and relays the fully signed transaction to the foreign chain.
+  - The signature is then made available on Midnight with the MPC calling the [`respond`](./packages/signet-responder/src/signet-responder.compact#L27) circuit on the [**Sig Network Responder** contract](./packages/signet-responder/src/signet-responder.compact), emitting a **[SignatureRespondedEventV1](./packages/signet-midnight/src/Signet.compact#L324)**.
+- **3.** The integrating dApp, watching for events on the Responder contract, picks up the emitted **SignatureRespondedEvent** and relays the fully signed transaction to the foreign chain.
   - The dApp verifies the posted MPC signature is by the requested signer (i.e. the **Request Signing Key**) and uses it to construct the fully signed foreign blockchain transaction.
   - Acting as the relayer, the dApp then submits the signed transaction to the foreign chain for execution.
   - **Note:** The MPC never broadcasts. Broadcasting is the dApp's responsibility.
@@ -52,14 +54,14 @@ The protocol is best understood in 5 steps:
       - `unviable`: a finalised transaction of another request from the same account took its nonce, so it can never execute.
     - **`blockHeight`**: the height of the finalised target-chain block that settled the verdict, in that chain's own numbering (a slot on Solana).
     - **`serializedOutput`**: only present under `executed`, and possibly empty. The MPC extracts the output of the transaction execution (if any) and decodes it using the `outputDeserializationSchema` given in the **SignBidirectionalEvent** from step **2.**. It maps the decoded values to Compact-compatible types and serialises them with Borsh against a schema derived from that mapping. The integrating contract reads the result in-circuit with Compact's built-in `deserialize<T, N>(...)`. See [Output Recovery and Serialisation](#output-recovery-and-serialisation) for detail. Under `failed` and `unviable` the output is empty (zero bytes).
-  - The MPC creates the attestation as the ECDSA signature over the **attestation digest**, signed with the integrating contract's own **Response Signing Key** (see [Derived Keys](#derived-keys)). The digest is `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` (see [`calculateSignetAttestationDigestV1`](./packages/signet-midnight/src/Signet.compact#L409) and [`calculateAttestedOutputHashV1`](./packages/signet-midnight/src/Signet.compact#L397)). The digest's inputs are fixed-width, so a reader checks the signature from the event alone; the output hash does not commit to the output's width, so the digest commits to it beside the hash.
-  - The output attestation is then made available on Midnight with the MPC calling the [`respondBidirectional`](./packages/signet-contract/src/signet-contract.compact#L79) circuit on the **Sig Network Singleton**, emitting a **[RespondBidirectionalEventV1](./packages/signet-midnight/src/Signet.compact#L353)**. The output itself never travels on chain: the event carries the request id, the attested block height, the output kind, the output's byte width, the output hash, the attestation digest and the attesting signature.
+  - The MPC creates the attestation as the ECDSA signature over the **attestation digest**, signed with the integrating contract's own **Response Signing Key** (see [Derived Keys](#derived-keys)). The digest is `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` (see [`calculateSignetAttestationDigestV1`](./packages/signet-midnight/src/Signet.compact#L405) and [`calculateAttestedOutputHashV1`](./packages/signet-midnight/src/Signet.compact#L393)). The digest's inputs are fixed-width, so a reader checks the signature from the event alone; the output hash does not commit to the output's width, so the digest commits to it beside the hash.
+  - The output attestation is then made available on Midnight with the MPC calling the [`respondBidirectional`](./packages/signet-responder/src/signet-responder.compact#L54) circuit on the **Sig Network Responder**, emitting a **[RespondBidirectionalEventV1](./packages/signet-midnight/src/Signet.compact#L349)**. The output itself never travels on chain: the event carries the request id, the attested block height, the output kind, the output's byte width, the output hash, the attestation digest and the attesting signature.
 - **5.** The integrating dApp collects the execution output and its attestation and submits both back to the integrating contract, completing the cross chain interaction.
   - The dApp extracts the posted output attestation from the emitted **RespondBidirectionalEvent**.
   - It then reconstructs the exact serialised output the MPC attested, mirroring step **4.**:
     - **`executed`:** the dApp obtains the actual execution output off chain (see [Output Recovery and Serialisation](#output-recovery-and-serialisation): it broadcast the transaction in step **3.**, so it can read the result) and serialises it exactly as the MPC did in step **4.**, running the same rule ([`executedEvmRespondOutput`](./packages/signet-midnight/src/abi-serde.ts) for an EVM chain), so the bytes match the attested ones byte for byte.
     - **`failed` or `unviable`:** there is no output to obtain, and the serialised output is empty, exactly as in step **4.**.
-  - It submits the attestation and the reconstructed serialised output to a completing circuit on the integrating contract, which checks the output bytes against the posted width and output hash, recomputes the attestation digest and verifies the MPC's signature in-circuit via [`verifyRespondBidirectionalEventV1`](./packages/signet-midnight/src/Signet.compact#L483) against the response key the contract pinned after deploy (see [Derived Keys](#derived-keys)). All three kinds verify identically, since step **4.** attests each with the same digest construction and key.
+  - It submits the attestation and the reconstructed serialised output to a completing circuit on the integrating contract, which checks the output bytes against the posted width and output hash, recomputes the attestation digest, requires the posted digest to equal it and verifies the MPC's signature in-circuit via [`verifyRespondBidirectionalEventV1`](./packages/signet-midnight/src/Signet.compact#L486) against the response key the contract pinned after deploy (see [Derived Keys](#derived-keys)). All three kinds verify identically, since step **4.** attests each with the same digest construction and key.
   - The completing circuit settles on the verified `outputKind`: under `executed` the output bytes are the foreign call's return data, decoded and Borsh-serialised (empty when the call returns nothing), to be deserialised in-circuit with `deserialize<T, N>(...)`, and under `failed` (the foreign transaction reverted) or `unviable` (it can never execute) the output is empty. The kind is inside the signed digest, so a post cannot present a failure as a success or a success as a failure: see [Handling Failure](#handling-failure).
 
 ## Output Recovery and Serialisation
@@ -119,11 +121,11 @@ Smaller unsigned integers need no entry of their own: Solidity returns a `uint8`
 
 Getting the output yourself is the most trustless route: the dApp broadcast the transaction in step **3.**, so it can read the result from a node of its own choosing, with no third party in the loop.
 
-A Sig Network MPC node _may_ also publish the attested bytes into a cache. MPC nodes read the output to attest it and can be configured to upload it to a public bucket. If configured to do this, then BEFORE the attestation is posted to chain the serialised output is written to an object at the path `<prefix>/<networkId>/<signetContractAddress>/<requestId>.bin`.
+A Sig Network MPC node _may_ also publish the attested bytes into a cache. MPC nodes read the output to attest it and can be configured to upload it to a public bucket. If configured to do this, then BEFORE the attestation is posted to chain the serialised output is written to an object at the path `<prefix>/<networkId>/<signerContractAddress>/<requestId>.bin`.
 
 Hosted EVM providers often gate `debug_traceTransaction` behind a paid tier. An application without one may read the attested bytes from the cache this package publishes for its network:
 
-- [`MpcOutputCacheReader`](./packages/signet-midnight/src/mpc-output-cache.ts) is the client. Construct it with the network id and the signet contract address. The cache URL defaults to the one [`getMpcOutputCacheUrl`](./packages/signet-midnight/src/constants.ts) publishes for that network (stagenet: `https://storage.googleapis.com/midnight-cache-storage-testnet/v1/stagenet`).
+- [`MpcOutputCacheReader`](./packages/signet-midnight/src/mpc-output-cache.ts) is the client. Construct it with the network id and the signet signer address. The cache URL defaults to the one [`getMpcOutputCacheUrl`](./packages/signet-midnight/src/constants.ts) publishes for that network.
 - `fetchSerializedOutput(requestId)` returns the attested bytes. It returns `undefined` while the bytes are not in the cache (the MPC may not have written them yet, or may not write them at all, since the cache is optional), so poll it beside the attestation events.
 - The local fakenet responder simulates the same bucket on port 3040 under the prefix `v1/fakenet`. Pass `cacheUrl: "http://127.0.0.1:3040/v1/fakenet"` and the same reader works against the local stack.
 
@@ -131,18 +133,18 @@ Whichever route supplies it, the serialised output is UNTRUSTED until step **5.*
 
 ## Sign Bidirectional Event Discovery & Verification
 
-The MPC receives notification of pending **SignBidirectionalEvent** signature requests via `SignBidirectionalEvent` contract events emitted by the Sig Network Singleton contract, each carrying a versioned **SignBidirectionalEventNotification**. The v1 payload of this notification contains:
+The MPC receives notification of pending **SignBidirectionalEvent** signature requests via `SignBidirectionalEvent` contract events emitted by the Sig Network Signer contract, each carrying a versioned **SignBidirectionalEventNotification**. The v1 payload of this notification contains:
 - `callerAddress` to locate the caller contract
 - `requestsPathDepth` and `requestsPath` to locate the `signBidirectionalEventMap` in its ledger storage (see [The Request Map's Ledger-Tree Path](#the-request-maps-ledger-tree-path)).
 
 The **RequestId** itself is not part of the payload: it is `signBidirectional`'s own first argument, disclosed in the same emitted event.
 
 The MPC only generates signatures for **Verified Request Events**, which it discovers as follows:
-- it picks up a notification event emitted by the Sig Network Singleton contract
+- it picks up a notification event emitted by the Sig Network Signer contract
 - it confirms the notification event was emitted by a cross contract invocation of the `signBidirectional` circuit (direct invocations outside cross contract calls are ignored)
 - it confirms the cross contract caller address equals the `callerAddress` in the notification
 - it reads the `SignBidirectionalEvent` from ledger state at the `callerAddress`
-- it confirms the `sender` in the `SignBidirectionalEvent` matches the `callerAddress` from the notification
+- it confirms the `sender` in the `SignBidirectionalEvent` matches the `callerAddress` from the notification (`sender` is data the storing contract chose, and it names the contract whose keys are derived, so a record read from any other contract is not that contract's request)
 - it confirms the read `SignBidirectionalEvent`'s request-id preimage fields (keyVersion, sender, path, algo, txParamType, txParamsDigest and executionDest, so neither schema and no reserved parameter) hash back to the notified **RequestId**
 
 If any of these checks fail the request is dropped silently.
@@ -157,25 +159,27 @@ If any of these checks fail the request is dropped silently.
 
 ## Derived Keys
 
-Every key the MPC uses is derived for the **requesting contract** and a **path**. There are two kinds: the *request signing key*, whose path each contract chooses, and the *response signing key*, whose path is fixed by the protocol. Both key derivations are **scoped by the address** of the requesting contract.
+Every key the MPC uses is derived for the **requesting contract** under a **purpose**, which the derivation names. There are two kinds: the *request signing key* (purpose `bidirectional`), whose path each contract chooses, and the *response signing key* (purpose `attestation`), one per contract with no path. Both key derivations are **scoped by the address** of the requesting contract, and the two purposes derive disjoint keys from the same MPC root key.
 
 ### Request Signing Key
 
 The key the MPC signs requested foreign transactions with:
 
-`requestSigningKey = f(mpcRootKey[keyVersion], caip2ChainId, contractAddress, hex::encode(path))`
+`requestSigningKey = f(mpcRootKey, keyVersion, "bidirectional", caip2ChainId, contractAddress, hex::encode(path))`
 
-The path is 32 opaque bytes of the contract's choosing (e.g. a fixed literal for a contract-owned account like "vault" or a hash of a caller's secret for per-user accounts). There are no format requirements, with one exception: the path `pad(32, "midnight response key")` is reserved for the response key, and `constructSignBidirectionalEventV1` refuses it. **CRITICAL:** the MPC renders the path as `hex::encode(path)` before it derives the key: lowercase hex of the full 32 bytes, no trimming, no `0x` prefix. The contract address is always part of the derivation, so no contract can reach another contract's derived keys.
+The path is 32 opaque bytes of the contract's choosing (e.g. a fixed literal for a contract-owned account like "vault" or a hash of a caller's secret for per-user accounts). There are no format requirements: any 32 bytes are a valid path. **CRITICAL:** the MPC renders the path as `hex::encode(path)` before it derives the key: lowercase hex of the full 32 bytes, no trimming, no `0x` prefix. The contract address is always part of the derivation, so no contract can reach another contract's derived keys.
 
 ### Response Key
 
-The key the MPC signs remote execution attestations with when posting them back to Midnight:
+The key the MPC signs remote execution attestations with when posting them back to Midnight (the MPC calls it the contract's *attestation key*):
 
-`responseKey = f(mpcRootKey[keyVersion], caip2ChainId, contractAddress, "midnight response key")`
+`responseKey = f(mpcRootKey, keyVersion, "attestation", caip2ChainId, contractAddress)`
 
-The same derivation, but with the path fixed to the literal `"midnight response key"`, giving each contract one well-known response key. This fixed path is a protocol string that enters the derivation verbatim (no hex rendering, unlike a request's 32 path bytes). A contract pins its own response key in its ledger after deploy and verifies every response against it in-circuit (step 5 of the flow above).
+The derivation takes no path, giving each contract one well-known response key. A contract pins its own response key in its ledger after deploy and verifies every response against it in-circuit (step 5 of the flow above).
 
-> **keyVersion** is the version of the MPC root key that the derivation starts from. Current deployments use version `1`.
+Concretely, each key is `mpcRootKey + epsilon * G` on secp256k1, where `epsilon` is the keccak256 of the derivation string, read as a big-endian integer and reduced mod the curve order. The derivation strings are `sig.network derivation:2:bidirectional:midnight:mainnet:{contractAddress}:{hex::encode(path)}` and `sig.network derivation:2:attestation:midnight:mainnet:{contractAddress}`, the contract address rendered as 64 lowercase hex characters with no `0x` prefix (`deriveBidirectionalEpsilon` and `deriveAttestationEpsilon` in `@sig-net/midnight`).
+
+> **keyVersion** is the version of the MPC's signing keys: a new version can change the MPC root key, the format of the derivation, or both. Bidirectional requests are key version `2` only (`SIGNET_DEFAULT_KEY_VERSION` in `@sig-net/midnight`), the first version whose derivation names the key's purpose: `constructSignBidirectionalEventV1` asserts it.
 >
 > **caip2ChainId** is the [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) id the MPC assigns to requests originating from Midnight contracts. It is the fixed literal `midnight:mainnet` (`MIDNIGHT_CAIP2_ID` in `@sig-net/midnight`) on every Midnight network, so a contract derives the same keys wherever it is deployed. The request record's `executionDest` field is a different value: the MPC's routing key for the TARGET chain (see [EVM Type 2 Transactions and ABI Calldata Words](#evm-type-2-transactions-and-abi-calldata-words)).
 
@@ -192,7 +196,7 @@ A failed foreign transaction (one that reverted on chain, or whose nonce another
 A signet-compliant client contract:
 
 - it stores its requests in a public `SignBidirectionalEventMapV1` in its own ledger
-- it pins its counterparties: the Signet singleton contract and its own MPC response key
+- it pins its counterparties: the Signet signer and its own MPC response key
 - it submits signature requests
 - it verifies execution responses in-circuit
 - it records the target-chain height known when each request is made and accepts only responses above that height
@@ -220,10 +224,10 @@ Set up your contract for integration with the Sig Network MPC's sign bidirection
 
    Then tell the compact compiler about the npm packages with its `COMPACT_PATH` environment variable at compile time:
    ```sh
-   COMPACT_PATH=node_modules compact compile --feature-zkir-v3 src/my-contract.compact src/managed/my-contract
+   COMPACT_PATH=node_modules compact compile src/my-contract.compact src/managed/my-contract
    ```
 
-   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently `compact update 0.33.0-rc.2`) and always pass `--feature-zkir-v3`, as above.
+   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently `compact update 0.36.0`).
 
 3. Declare the required Sig Network protocol state in your ledger (plus recommended deployer identity and initialisation state). The event map can sit at ANY ledger field. Each notification call your contract makes passes the stored request's id beside a notification that carries the map's resolved ledger-tree path (see [The Request Map's Ledger-Tree Path](#the-request-maps-ledger-tree-path)), and the MPC looks the authenticated request up there by that id.
 
@@ -238,7 +242,7 @@ Set up your contract for integration with the Sig Network MPC's sign bidirection
    // Snapshot lastSeen per request so later responses cannot move its threshold.
    export ledger heightAtRequest: Map<RequestId, Uint<64>>;
 
-   // Required: The Signet singleton signer interface, set at deploy.
+   // Required: The SignetSigner interface, set at deploy.
    // Used to notify the MPC of events you add to your signBidirectionalEventMap.
    sealed ledger signetSigner: SignetSigner;
 
@@ -262,9 +266,9 @@ Set up your contract for integration with the Sig Network MPC's sign bidirection
      return upgradeFromTransient(transientHash<Vector<2, Bytes<32>>>([pad(32, "my-contract:deployer:"), sk]));
    }
 
-   // Required: set signet contract and (recommended) deployer commitment on deployment.
-   constructor(signetContract: SignetSigner, deployerCommitment: Bytes<32>) {
-     signetSigner = disclose(signetContract);
+   // Required: set signet signer and (recommended) deployer commitment on deployment.
+   constructor(signetSigner: SignetSigner, deployerCommitment: Bytes<32>) {
+     signetSigner = disclose(signetSigner);
      deployer = disclose(deployerCommitment);
      lastSeen = 0;
    }
@@ -307,7 +311,7 @@ Each interaction with your contract that executes a transaction on a foreign cha
 
 Steps 1 and 5 are circuits on your contract, and steps 2 to 4 are off-chain client code built on the utilities in `@sig-net/midnight`.
 
-The off-chain steps share one `SignetRequestResponseReader` over your contract / Signet singleton pair, and the expected signer of the requested transaction (the key the MPC derives for your contract and the request's path, see [Derived Keys](#derived-keys)):
+The off-chain steps share one `SignetRequestResponseReader` over your contract / Signet responder pair, and the expected signer of the requested transaction (the key the MPC derives for your contract and the request's path, see [Derived Keys](#derived-keys)):
 
 ```ts
 import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
@@ -334,19 +338,20 @@ const reader = new SignetRequestResponseReader({
    // signBidirectionalEventMap's ledger-tree path (see The Request Map's Ledger-Tree Path)
    requesterRequestsPath: [0],
 
-   // Address of the Signet singleton contract
-   signetContractAddress,
+   // Address of the Signet responder contract, which emits the MPC's responses
+   responderContractAddress,
 
    // Raw contract state reads (your contract's request map)
    publicDataProvider,
 
    // The MPC's responses are read from the contract events the Signet
-   // singleton emits, queried from the same indexer
+   // responder emits, queried from the same indexer
    eventSource: signetEventSourceFromIndexer({ queryUrl: indexerUrl }),
 
-   // Lowest Midnight block to scan for responses: the tip, taken BEFORE
-   // the first request is submitted (see "Bounding the event scan" below)
-   signetEventsFromBlock: (await publicDataProvider.queryBlock())?.height,
+   // Lowest Midnight block a request's first scan for responses starts at: the
+   // tip, taken BEFORE the first request is submitted (see "Bounding the event
+   // scan" below)
+   responderEventsFromBlock: (await publicDataProvider.queryBlock())?.height,
 });
 
 // The path argument is the MPC's rendering of the exact 32 path bytes the
@@ -360,11 +365,13 @@ const expectedSigner = deriveEvmAddress(
 
 #### Bounding the event scan
 
-`signetEventsFromBlock` bounds the event scan the reader runs on every poll, which otherwise walks the Signet singleton's whole history. Responses are emitted after their request, so it must not exceed the block in which the oldest request you still expect responses for was submitted: a fresh client takes the tip before its first request, a client resuming earlier requests uses the oldest pending request's block or omits the field. A value too high does not fail, it hides responses. Direct consumers of `streamSignetEvents` pass the same bound as `{ fromBlock }`.
+`responderEventsFromBlock` is where the reader's first scan for a request's responses starts, which otherwise walks the Signet responder's whole history. Set it to the block just before the oldest request whose responses are still pending. Responses are emitted after their request, so it must not exceed the block in which that request was submitted: a fresh client takes the tip before its first request, a client resuming earlier requests uses the oldest pending request's block or omits the field. A value too high does not fail, it hides responses. Direct consumers of `streamSignetEvents` pass the same bound as `{ fromBlock }`.
 
-> **mpcRootPublicKey** is the root public key of the MPC network. On a local stack there is no fixed value: this repository's [integration-test setup](packages/integration-tests) generates a fresh `MPC_ROOT_KEY`, prints it during setup and appends it to the repo-root `.env`. For the public networks (stagenet, preview, preprod, mainnet) the fixed values are published in `@sig-net/midnight` via `getMpcRootPublicKey`, as `0x04…` uncompressed SEC1 hex (stagenet's is published, the others are placeholders until each network's key is). Every key entry point (`deriveEvmAddress`, `deriveMidnightResponseKey`, `parseSecp256k1PublicKey`) also accepts NEAR's `secp256k1:<base58>` spelling, the one signet.js and the MPC operators currently publish keys in, and `normaliseSecp256k1PublicKey` converts any spelling to the canonical one.
+Keep one reader for the life of the client and poll through it. Per request it remembers the indexer event it has read up to, so each later poll resumes from that event's block and skips the events it has already read. It also keeps the distinct responses it has read (a post repeated byte for byte is one candidate) with each one's verification outcome, so no response is verified twice, however many invalid posts a third party leaves under your request id. Once a valid response has been read, the verifying getters return it without another scan.
+
+> **mpcRootPublicKey** is the root public key of the MPC network. On a local stack there is no fixed value: this repository's [integration-test setup](packages/integration-tests) generates a fresh `MPC_ROOT_KEY`, prints it during setup and appends it to the repo-root `.env`. For the public networks (preview, preprod, mainnet) the fixed values are published in `@sig-net/midnight` via `getMpcRootPublicKey`, as `0x04…` uncompressed SEC1 hex. Every key entry point (`deriveEvmAddress`, `deriveMidnightResponseKey`, `parseSecp256k1PublicKey`) also accepts NEAR's `secp256k1:<base58>` spelling, the one signet.js and the MPC operators currently publish keys in, and `normaliseSecp256k1PublicKey` converts any spelling to the canonical one.
 >
-> **signetContractAddress** is the address of the deployed Signet singleton contract. On a local stack the same setup deploys a fresh singleton, prints the address as `MIDNIGHT_SIGNET_CONTRACT_ADDRESS` and appends it to `.env`. For the public networks the addresses are published in `@sig-net/midnight` via `getSignetContractAddress` (placeholders until each deployment lands).
+> **responderContractAddress** is the address of the deployed Signet responder contract. On a local stack the same setup deploys a fresh responder, prints the address as `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS` and appends it to `.env`. For the public networks the addresses are published in `@sig-net/midnight` via `getResponderContractAddress`.
 
 1. Store a signature request and notify the MPC via cross contract call. Build (or overwrite) every part of the transaction your contract enforces in-circuit, calldata above all (see [EVM Type 2 Transactions and ABI Calldata Words](#evm-type-2-transactions-and-abi-calldata-words)). Never pass caller input through unchecked:
 
@@ -398,12 +405,18 @@ const expectedSigner = deriveEvmAddress(
 
    **NOTE:** Return `requestId` from this circuit call so the client can use it in the next steps. You can also compute it off-chain with the `calculateRequestId` TS twin. Both give the raw 32 bytes, and the reader methods below take the id as hex, so convert it once with `requestIdHex(requestId)` from `@sig-net/midnight` and pass that value as `requestId` in steps 2 to 4.
 
-2. Poll the Signet singleton for the MPC's signature response. The singleton emits each response as a contract event that carries the request id it answers beside the signature. The id is unauthenticated routing data: it scopes the read to your request's posts and proves nothing. The event log is unauthenticated (anyone can post under any id), so use the verifying getter. It only returns a post whose signature recovers to `expectedSigner` over the signing hash of the requested transaction:
+   **NOTE:** Never make a request that was already answered. The `Request already outstanding` check above stops a second copy only while the first is still open. When step 5 settles a request, it removes the request from `signBidirectionalEventMap`, so a later copy passes the check. That copy never gets a response, because its transaction already ran or can never run. To try again, make a new request with a new nonce.
+
+   **NOTE:** Never make a request with a nonce that is already used. Its transaction can never run, and the MPC does not report this, so the request stays open forever.
+
+2. Poll the Signet responder for the MPC's signature response. The responder emits each response as a contract event that carries the request id it answers beside the signature. The id is unauthenticated routing data: it scopes the read to your request's posts and proves nothing. The event log is unauthenticated (anyone can post under any id), so use the verifying getter. It only returns a post whose signature recovers to `expectedSigner` over the signing hash of the requested transaction:
 
    ```ts
-   const { verified } = await reader.getVerifiedSignatureRespondedEvent(requestId, expectedSigner);
+   const verified = await reader.getVerifiedSignatureRespondedEvent(requestId, expectedSigner);
    // verified === undefined: no valid response posted yet, poll again.
    ```
+
+   The getter stops at the first valid post. To see why the other posts under your request id were rejected, `reader.getSignatureResponseVerdicts(requestId, expectedSigner)` returns a verdict for each of them.
 
 3. Construct the signed transaction and submit it to the foreign chain. The reader rebuilds the transaction from the request record on your ledger and attaches the verified MPC signature:
 
@@ -415,7 +428,7 @@ const expectedSigner = deriveEvmAddress(
    await new JsonRpcProvider(foreignChainRpcUrl).broadcastTransaction(signedTx.serialized);
    ```
 
-4. Poll the Signet singleton for the MPC's attestation of the remote execution output. The MPC posts it once the transaction is in a final block on the foreign chain (for `unviable`, once another signet request's transaction from the same account with the same nonce is), and the singleton emits it as a contract event that carries the request id, the attested block height, the output kind, the output's byte width and hash, the attestation digest and the MPC's signature. The serialised output itself travels off chain (you broadcast the transaction in step 3, so you can read its result). The event log is unauthenticated, so use the verifying getter, as in step 2. It reads your request's posts by id, checks the output that you present against the width and hash each post declares, recomputes the digest, and only returns a post whose signature verifies against the response key of your contract.
+4. Poll the Signet responder for the MPC's attestation of the remote execution output. The MPC posts it once the transaction is in a final block on the foreign chain (for `unviable`, once another signet request's transaction from the same account with the same nonce is), and the responder emits it as a contract event that carries the request id, the attested block height, the output kind, the output's byte width and hash, the attestation digest and the MPC's signature. The serialised output itself travels off chain (you broadcast the transaction in step 3, so you can read its result). The event log is unauthenticated, so use the verifying getter, as in step 2. It reads your request's posts by id, checks the output that you present against the width and hash each post declares, recomputes the digest, and only returns a post whose signature verifies against the response key of your contract.
 
    ```ts
    const respondBidirectionalEvent = await reader.getVerifiedRespondBidirectionalEvent(
@@ -426,7 +439,7 @@ const expectedSigner = deriveEvmAddress(
    // undefined: no attestation of that output posted yet, poll again.
    ```
 
-5. Deliver the response and the serialised output to your contract, which checks the output against the posted width and hash, recomputes the attestation digest, verifies the event in-circuit against the response key pinned in Setup step 4, and consumes the request the event names. The digest binds that request id, so consume it from the verified event and never an id taken from elsewhere. The wire event carries `bigR.x` and `s` big-endian and the circuit reads them little-endian, so hand the circuit the flipped record:
+5. Deliver the response and the serialised output to your contract, which checks the output against the posted width and hash, recomputes the attestation digest, requires the posted digest to equal it, verifies the event in-circuit against the response key pinned in Setup step 4, and consumes the request the event names. The digest binds that request id, so consume it from the verified event and never an id taken from elsewhere. The wire event carries `bigR.x` and `s` big-endian and the circuit reads them little-endian, so hand the circuit the flipped record:
 
    ```ts
    const circuitInput = respondBidirectionalEventToCircuitInput(respondBidirectionalEvent);
@@ -723,7 +736,7 @@ const amount = checkedTruncationU128(result.amount);
 
 An attested amount at or above 2^128 therefore fails the settle circuit, with a valid signature, at the narrowing: decide in your contract whether that is the outcome you want before choosing `Uint<128>` as the stored type. Off chain, the number is the 32 bytes read little-endian (`bytesToBigint` in `@sig-net/midnight`), not the ABI word.
 
-`checkedTruncationU128` is cheap: measured on the pinned compiler with `zkir-v3 mock-compile -v`, narrowing a bare `Bytes<32>` and writing the result costs 167 rows at k=9, against 4,552 for a byte-by-byte fold and 9,583 for a stdlib `deserialize` split. Inside the test caller's `verifyCheckAndDoubleResponse` the circuit is dominated by signature verification and sits at k=16.
+`checkedTruncationU128` is cheap: measured on the pinned compiler with `zkir-v3 mock-compile -v`, narrowing a bare `Bytes<32>` and writing the result costs 167 rows at k=9, against 4,552 for a byte-by-byte fold and 9,583 for a stdlib `deserialize` split. Inside the test caller's `verifyCheckAndDoubleResponse` the circuit is dominated by signature verification and sits at k=17.
 
 The same builders and readers exist as TypeScript twins under identical names, for composing expected words off-chain (UIs, expected-record builders, tests). The `@sig-net/midnight` test suite keeps them in lockstep with the compiled circuits.
 
@@ -739,7 +752,7 @@ Every change must also pass the linter and the formatter, which CI enforces on e
 
 ## Compiling, Building and Running Unit Tests
 
-Packages can be compiled (with or without generating zk keys), built and unit tested either independently or together. Only the packages with contracts that run in integration tests have a zk compile option. Unit tests run offline against a simulated Midnight runtime, so zk keys are not needed before running them. 
+Packages can be compiled (with or without generating zk keys), built and unit tested either independently or together. Only the packages with contracts that run in integration tests have a zk compile option. Unit tests run offline against a simulated Midnight runtime. One package needs zk output: the test caller's unit tests read the signet signer's and the test caller's own verifier keys, so run `yarn compile:zk` before them. 
 
 From the root of the repository:
 
@@ -755,12 +768,13 @@ yarn install
 yarn compile
 
 # Full compile: everything 'yarn compile' does, plus zk keys
-# Runs 'yarn compile' for all packages, then the compact compiler with zk keys for each package that has a :zk option
+# Runs 'yarn compile' for all packages, then each package's :zk option: the compact compiler with zk keys,
+# or for signet-responder its MinoCrab zk bundle (needs Rust)
 # (compiler output in the package's src/managed/). On its own it leaves the whole workspace ready to build and deploy.
 yarn compile:zk
 
 # Test: all packages (unit tests: offline simulator-only)
-# Requires 'yarn compile' to have been run (zk keys not required for unit testing).
+# Requires 'yarn compile:zk' (a superset of 'yarn compile'): the test caller's unit tests read zk verifier keys.
 yarn test
 
 # Build: all packages
@@ -782,11 +796,17 @@ yarn lint:fix      # apply every autofix
 
 ## --- Compile, build or test a single package independently ---
 
-# The @sig-net/midnight-contract package:
-yarn compile:signet-contract
-yarn compile:signet-contract:zk  # generates signet-contract zk keys
-yarn test:signet-contract        # requires 'yarn compile:signet-midnight' and 'yarn compile:signet-contract'
-yarn build:signet-contract       # requires 'yarn compile:signet-midnight' and 'yarn compile:signet-contract:zk'
+# The @sig-net/midnight-signer package:
+yarn compile:signet-signer
+yarn compile:signet-signer:zk  # generates signet-signer zk keys
+yarn test:signet-signer        # requires 'yarn compile:signet-midnight' and 'yarn compile:signet-signer'
+yarn build:signet-signer       # requires 'yarn compile:signet-midnight' and 'yarn compile:signet-signer:zk'
+
+# The @sig-net/midnight-responder package:
+yarn compile:signet-responder
+yarn compile:signet-responder:zk  # builds the MinoCrab zk bundle (needs Rust, see Prerequisites)
+yarn test:signet-responder        # requires 'yarn compile:signet-midnight' and 'yarn compile:signet-responder'
+yarn build:signet-responder       # requires 'yarn compile:signet-midnight' and 'yarn compile:signet-responder:zk'
 
 # The @sig-net/midnight SDK package:
 yarn compile:signet-midnight  # NOTE: no :zk option
@@ -794,30 +814,30 @@ yarn test:signet-midnight     # requires 'yarn compile:signet-midnight'
 yarn build:signet-midnight    # requires 'yarn compile:signet-midnight'
 ```
 
-> **NOTE:** A build error about missing prover keys (for example "no prover keys in src/managed/keys") means the package has no zk keys: run `yarn compile:zk` (or the associated `compile:...:zk` script) to generate them. A plain `yarn compile` deletes the keys of every package it recompiles, so run the zk compile again after it.
+> **NOTE:** A build error about missing prover keys (for example "no prover keys in src/managed/keys") means the package has no zk keys: run `yarn compile:zk` (or the associated `compile:...:zk` script) to generate them. A plain `yarn compile` deletes the keys of every package it recompiles, so run the zk compile again after it, before `yarn test` as well.
 
 ## Integration Tests
 
-Two end to end suites run against the local docker stack. The generic suite drives the smallest possible client (the test caller [contract](./packages/test-caller-contract/src/test-caller-contract.compact)) through the protocol: submit a signature request, get discovered via the signet contract's notification events, receive the MPC signature and check it against the caller's derived account, then verify in-circuit a respond-bidirectional attestation that the suite signs itself with the caller's response key, derived from the setup's MPC root key. The real-EVM suite carries on past signing: it broadcasts the signed call to the local anvil chain, lets the fakenet observe the mined execution and post its attestation, recomputes the attested bytes from the mined call's trace, checks the fakenet's output cache holds the same bytes, picks the attestation that verifies over them, and settles it in-circuit, for an executed call, a reverted one (`failed`) and a request whose nonce another transaction took (`unviable`). Get them running locally:
+Two end to end suites run against the local docker stack. The generic suite drives the smallest possible client (the test caller [contract](./packages/test-caller-contract/src/test-caller-contract.compact)) through the protocol: submit a signature request, get discovered via the signet signer's notification events, receive the MPC signature and check it against the caller's derived account, then verify in-circuit a respond-bidirectional attestation that the suite signs itself with the caller's response key, derived from the setup's MPC root key. The real-EVM suite carries on past signing: it broadcasts the signed call to the local anvil chain, lets the fakenet observe the mined execution and post its attestation, recomputes the attested bytes from the mined call's trace, checks the fakenet's output cache holds the same bytes, picks the attestation that verifies over them, and settles it in-circuit, for an executed call, a reverted one (`failed`) and a request whose nonce another transaction took (`unviable`). Get them running locally:
 
 1. Ensure you have all of the [prerequisites](#prerequisites) installed.
 2. From the repository root, install workspace dependencies, select the required Compact toolchain explicitly, and compile:
    ```sh
    corepack enable
    yarn install
-   compact update 0.33.0-rc.2   # Exact version required.
-                                # `compact update` installs/downgrades
-                                # to stable.
+   compact update 0.36.0        # Exact version required.
+                                # A bare `compact update` installs the
+                                # latest stable, whatever it is.
    yarn compile
    ```
-3. Start the local stack (Midnight node, indexer, proof server, anvil EVM) with `docker compose up -d`. The fakenet MPC responder is started automatically by the test setup once the signet contract is deployed.
-4. Run the suites and watch them go. The first run can take **~10–25 minutes** (it generates zk proving keys for both contracts, deploys them and hands off to the fakenet responder, all automatically, no `.env` inserts needed):
+3. Start the local stack (Midnight node, indexer, proof server, anvil EVM) with `docker compose up -d`. The fakenet MPC responder is started automatically by the test setup once the signet signer and the responder are deployed.
+4. Run the suites and watch them go. The first run can take **~10–25 minutes** (it generates zk proving keys for every contract, deploys them and hands off to the fakenet responder, all automatically, no `.env` inserts needed):
    ```sh
    yarn test:integration-tests                          # both suites, requires 'yarn compile'
    yarn test:integration-tests:signet-caller-e2e        # generic caller flow only, requires 'yarn compile'
    yarn test:integration-tests:signet-caller-evm-e2e    # real-EVM flow only, requires 'yarn compile'
    ```
-   Whichever selection you run, the setup pipeline runs first (narrowing the selection never skips setup). Green looks like every test in the selected flow files passing. Afterwards, save the printed `MIDNIGHT_CALLER_CONTRACT_ADDRESS` into `.env` so the next run skips compile and deploy (~2 minutes). The signet contract address is appended to `.env` automatically.
+   Whichever selection you run, the setup pipeline runs first (narrowing the selection never skips setup). Green looks like every test in the selected flow files passing. Afterwards, save the printed `MIDNIGHT_CALLER_CONTRACT_ADDRESS` into `.env` so the next run skips compile and deploy (~2 minutes). The signet signer and responder addresses are appended to `.env` automatically.
 
 **TIP:** If you are using Claude Code you can ask it to do all of this for you using this [skill](.claude/skills/e2e/SKILL.md), for example:
 ```
@@ -830,18 +850,18 @@ Use your /e2e skill to get the integration suite running for me, from fresh clon
 
 > **NOTE:** this release and deployment process is a draft under discussion. Expect it to change.
 
-The signet singleton is deployed with **no contract maintenance authority**: the deploy flow samples the maintenance key and drops it (see [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)), so a deployed singleton can never be upgraded. Every deployment creates a fresh, permanent contract at a new address, and that address reaches integrators only through the SDK: the deploy workflow opens a pull request that records it in the per-network table behind `getSignetContractAddress` in `@sig-net/midnight`, a human reviews it, and the next version bump release publishes it. A new singleton address has these consequences:
+The signet signer and the signet responder are deployed with **no contract maintenance authority**: the deploy flow samples the maintenance key and drops it (see [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which deploys one of them per run), so a deployed contract can never be upgraded. Every deployment creates a fresh, permanent contract at a new address, and that address reaches integrators only through the SDK: the deploy workflow opens a pull request that records it in the per-network table behind `getSignerContractAddress` or `getResponderContractAddress` in `@sig-net/midnight`, a human reviews it, and the next version bump release publishes it. A new responder address changes no client contract, as clients read it from the SDK. A new signet signer address has these consequences:
 
-- **stagenet, preview, preprod:** client contracts redeploy against the new singleton address. The MPC stops monitoring the old address.
-- **mainnet:** client contracts upgrade their singleton reference to the new address. The MPC keeps monitoring the old address for an announced period.
+- **preview, preprod:** client contracts redeploy against the new signet signer address. The MPC stops monitoring the old address.
+- **mainnet:** client contracts upgrade their signet signer reference to the new address. The MPC keeps monitoring the old address for an announced period.
 
 The flow from a change to a release:
 
 1. Every pull request merges to `dev`.
 2. Release candidates are tagged from `dev` as `v*.*.*-rc.N`, each with an associated GitHub release. The tag push runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which publishes the `@sig-net/*` packages to npm under the `rc` dist-tag.
-   - When the release carries a concrete contract change, the [`deploy`](.github/workflows/deploy.yml) workflow is dispatched by hand with that tag as its `tag` input, to stagenet, preview and preprod. Every deploy yields a new address, so dependent contracts redeploy.
+   - When the release carries a concrete contract change, the [`deploy`](.github/workflows/deploy.yml) workflow is dispatched by hand with that tag as its `tag` input, once per changed contract, to preview and preprod. A new signet signer address makes dependent contracts redeploy, and a new responder address reaches clients through the SDK release that records it.
    - Every other release candidate is an SDK-only npm publish.
-3. `dev` merges to `main`, and a stable `v*.*.*` tag is made from `main` with an associated GitHub release. The publish workflow publishes the packages to npm under `latest`, and the deploy workflow is dispatched with that tag. Every deploy yields a new address, so dependent contracts redeploy (on mainnet, by upgrading their singleton reference as above).
+3. `dev` merges to `main`, and a stable `v*.*.*` tag is made from `main` with an associated GitHub release. The publish workflow publishes the packages to npm under `latest`, and the deploy workflow is dispatched with that tag once per changed contract. A new signet signer address makes dependent contracts redeploy (on mainnet, by upgrading their signet signer reference as above), and a new responder address reaches clients through the SDK.
 
 Two guards in the workflows back this flow: a stable tag must point at a commit on `main` (both workflows refuse one that does not), and the deploy workflow refuses a prerelease tag for mainnet.
 
@@ -851,11 +871,12 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22.13 (24 recommended) | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node, and the repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.33.0-rc.2, invoked with `--feature-zkir-v3` (see note) | `compact compile --version` → `0.33.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.33.0-rc.2` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)). If the launcher refuses the rc version, use the direct-download recipe in [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+| Compact toolchain | compiler 0.36.0 | `compact compile --version` → `0.36.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.36.0` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)) |
+| Rust (via rustup) | pinned per crate in `rust-toolchain.toml` | `cargo --version` | [rustup.rs](https://rustup.rs); `yarn compile:zk` builds signet-responder's zk bundle with it |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop (plugin package on Linux) |
 
-**NOTE:** every `compact compile` against this stack must pass the `--feature-zkir-v3` flag: it is part of the pinned ledger-9 matched set (compiler, node, indexer, proof server), and output compiled without it is not compatible with that stack. This repository's compile scripts already pass it. Integrators compiling their own contracts must pass it themselves (as shown in the [Integrator Guide](#integrator-guide)).
+**NOTE:** the compiler is part of the pinned ledger-9 matched set (compiler, node, indexer, proof server). Compile your own contracts with exactly that release: the Compact runtime accepts a cross-contract callee only when its compiled verifier keys match the keys deployed on chain.
 
 **NOTE:** the Midnight proof server is quite heavy. It is recommended that you allocate at least 16 GB of RAM to your docker environment, otherwise expect to have to restart the tests as the proof server hangs.
 
@@ -865,13 +886,14 @@ These versions move together. Bumping one alone produces a stack that compiles b
 
 | Component | Version | Pinned in |
 | ------- | ------ | ------ |
-| `@sig-net/*` npm packages | 0.25.1 | [`packages/*/package.json`](packages) |
-| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.35.0` | [`docker-compose.yaml`](docker-compose.yaml) |
-| Compact compiler | 0.33.0-rc.2, invoked with `--feature-zkir-v3` | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
-| Midnight node | 2.0.0-rc.4 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight indexer | 4.4.0-pre-alpha.16 (`l91r3-n2r3` build) | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight proof server | 9.0.0-rc.5_experimental | [`docker-compose.yaml`](docker-compose.yaml) |
-| `@midnightntwrk/ledger-v9` | 1.0.0-rc.3 | [`package.json`](package.json) resolutions |
+| `@sig-net/*` npm packages | 0.26.0 | [`packages/*/package.json`](packages) |
+| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.43.0` | [`docker-compose.yaml`](docker-compose.yaml) |
+| Compact compiler | 0.36.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
+| Midnight node | 2.1.101 | [`docker-compose.yaml`](docker-compose.yaml) |
+| Midnight indexer | 4.4.101 | [`docker-compose.yaml`](docker-compose.yaml) |
+| Midnight proof server | 9.0.1 | [`docker-compose.yaml`](docker-compose.yaml) |
+| `@midnightntwrk/ledger-v9` | 1.0.1 | [`package.json`](package.json) resolutions |
+| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.1, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
 
 **NOTE:** each fakenet release names the `@sig-net` version it was built against ([`fakenet-v*` tags](https://github.com/sig-net/solana-signet-program/tags)). The real-EVM integration flow reads the responder's output cache simulation on port 3040 (mapped by [`docker-compose.yaml`](docker-compose.yaml)), the fakenet twin of the MPC's output storage bucket (see [Output Recovery and Serialisation](#output-recovery-and-serialisation)).
 
@@ -880,8 +902,9 @@ These versions move together. Bumping one alone produces a stack that compiles b
 | Package | npm | What it is |
 |---|---|---|
 | [`packages/signet-midnight`](packages/signet-midnight) | `@sig-net/midnight` | Client-agnostic signet protocol library: shared Compact modules, TS twins of the wire structs, state readers, event decoders, request feed, crypto (epsilon derivation, secp256k1 ECDSA attestations) |
-| [`packages/signet-contract`](packages/signet-contract) | `@sig-net/midnight-contract` | The central singleton contract: emits unverified request-notification and response events |
-| [`packages/signet-contract-deploy`](packages/signet-contract-deploy) | `@sig-net/midnight-contract-deploy` | Deploy tooling for the singleton + the generic deploy/wallet plumbing |
+| [`packages/signet-signer`](packages/signet-signer) | `@sig-net/midnight-signer` | The signet signer: emits unverified request-notification events |
+| [`packages/signet-responder`](packages/signet-responder) | `@sig-net/midnight-responder` | The response contract: `respond` and `respondBidirectional` emit unverified response events, proven with MinoCrab-compiled circuits checked against its Compact source |
+| [`packages/signet-contract-deploy`](packages/signet-contract-deploy) | `@sig-net/midnight-contract-deploy` | Deploy tooling for the signet signer and the responder + the generic deploy/wallet plumbing |
 | [`packages/midnight-serde-ts`](packages/midnight-serde-ts) | `@sig-net/midnight-serde` | Native borsh-js schemas and values, with optional zero padding and documented Compact compatibility |
 | [`packages/midnight-serde-conformance`](packages/midnight-serde-conformance) | repo-private | Compiler-backed fixtures for the documented Borsh-compatible subset and a shared Rust replay corpus |
 | [`packages/midnight-serde-rs`](packages/midnight-serde-rs) | `signet-midnight-serde` (crates.io) | Native Rust Borsh types and derives, with optional zero padding and compiler-backed compatibility fixtures |

@@ -4,10 +4,9 @@
 // circuit, and verification is deliberately the reader's job. The tests pin
 // exactly that: each circuit's emit lands as one event, garbage lands too,
 // repeats append, and the payloads decode back through the @sig-net/midnight
-// event decoders. That
-// decode is the LOCKSTEP CHECK between the contract's emit literals and the
-// TS byte-plumbing twins: it runs against REAL emitted events, so an offset
-// or field-order drift on either side fails here.
+// event decoders. That decode is the LOCKSTEP CHECK between the contract's
+// emit literals and the TS byte-plumbing twins: it runs against REAL emitted
+// events, so an offset or field-order drift on either side fails here.
 
 import {
   createCircuitContext,
@@ -15,14 +14,10 @@ import {
   sampleContractAddress,
 } from "@midnight-ntwrk/compact-runtime";
 import {
-  bytesToHex,
   decodeRespondBidirectionalEventPayload,
   decodeSignatureRespondedEventPayload,
-  decodeSignBidirectionalEventNotificationPayload,
-  decodeSignBidirectionalNotification,
   decodeSignetLogEvents,
   OutputKind,
-  pureCircuits as signetCircuits,
   type RespondBidirectionalEvent,
   type SignatureRespondedEvent,
   SIGNET_EVENT_PAYLOAD_LENGTH,
@@ -33,8 +28,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   Contract,
-  createSignetContractPrivateState,
-  type SignetContractPrivateState,
+  createSignetResponderPrivateState,
+  type SignetResponderCircuitId,
+  type SignetResponderPrivateState,
   witnesses,
 } from "../src/index.ts";
 
@@ -59,9 +55,6 @@ function eventAt(events: readonly SignetMiscEvent[], index = 0): SignetMiscEvent
 }
 
 // ---- Fixtures ----
-
-// Dummy coin public key (32-byte hex). Required by the API, unused here.
-const CPK = "0".repeat(64);
 
 const bytes = (length: number, fill: number) => new Uint8Array(length).fill(fill);
 
@@ -120,25 +113,24 @@ const RESPOND_2: RespondBidirectionalEvent = {
   },
 };
 
-// A caller contract address as the packer consumes it (raw 32 bytes). The
-// registering client passes kernel.self(), but here a fixed fixture suffices.
-const NOTIFYING_CALLER = { bytes: bytes(32, 0xc1) };
-
 // ---- Harness ----
 
-const deployContract = async (circuitId: string) => {
-  const contract = new Contract<SignetContractPrivateState>(witnesses);
+// Dummy coin public key (32-byte hex). Required by the API, unused here.
+const CPK = "0".repeat(64);
+
+const deployContract = async (circuitId: SignetResponderCircuitId) => {
+  const contract = new Contract<SignetResponderPrivateState>(witnesses);
   const { currentContractState, currentPrivateState } = await contract.initialState(
-    createConstructorContext(createSignetContractPrivateState(), CPK),
+    createConstructorContext(createSignetResponderPrivateState(), CPK),
   );
   const contractAddress = sampleContractAddress();
-  const ctx = createCircuitContext(
+  const ctx = createCircuitContext({
     circuitId,
     contractAddress,
-    CPK,
-    currentContractState,
-    currentPrivateState,
-  );
+    coinPublicKeyOrZswapState: CPK,
+    contractState: currentContractState,
+    privateState: currentPrivateState,
+  });
   return { contract, ctx, contractAddress };
 };
 
@@ -149,74 +141,6 @@ const expectZeroPadding = (payload: Uint8Array, offset: number) => {
 };
 
 // ---- Tests ----
-
-describe("signBidirectional", () => {
-  // These callers are flat, so a field number is a depth-1 path [field].
-  const notification = (requestsField: bigint) =>
-    signetCircuits.constructSignBidirectionalEventNotificationV1(NOTIFYING_CALLER, 1n, [
-      requestsField,
-      0n,
-      0n,
-      0n,
-    ]);
-
-  it("emits the notification as a SignBidirectionalEvent event (decode lockstep)", async () => {
-    const { contract, ctx, contractAddress } = await deployContract("signBidirectional");
-
-    const { result, context } = await contract.circuits.signBidirectional(
-      ctx,
-      REQUEST_A,
-      notification(4n),
-    );
-    expect(result).toEqual([]);
-
-    // The one emitted event, tagged with THIS contract's address.
-    const events = decodeSignetLogEvents(context.events, contractAddress);
-    expect(events).toHaveLength(1);
-    const event = eventAt(events);
-    expect(event.name).toBe(SignetEventName.SignBidirectionalEvent);
-
-    // Emit literal: version (1) ++ requestId (32) ++ notification
-    // payload (128) ++ zeros (95), pinned by raw offset here.
-    expect(event.payload[0]).toBe(1); // version
-    expect(event.payload.slice(1, 33)).toEqual(REQUEST_A);
-    expect(event.payload.slice(33, 161)).toEqual(notification(4n).payload);
-    expectZeroPadding(event.payload, 161);
-
-    // The decode twin returns the declared id beside the record, and the
-    // packed V1 payload decodes back to the caller pointer.
-    const post = decodeSignBidirectionalEventNotificationPayload(event.payload);
-    expect(post).toEqual({ requestId: REQUEST_A, event: notification(4n) });
-    expect(decodeSignBidirectionalNotification(post.event)).toEqual({
-      version: 1,
-      callerAddress: bytesToHex(NOTIFYING_CALLER.bytes),
-      requestsPath: [4],
-    });
-  });
-
-  it("emits a repeat notify as its own event, nothing replaced", async () => {
-    const { contract, ctx, contractAddress } = await deployContract("signBidirectional");
-
-    const first = await contract.circuits.signBidirectional(ctx, REQUEST_A, notification(4n));
-    const second = await contract.circuits.signBidirectional(
-      first.context,
-      REQUEST_B, // its own id under its own event
-      notification(7n), // different index field: both emits must survive
-    );
-
-    const events = decodeSignetLogEvents(second.context.events, contractAddress);
-    expect(events).toHaveLength(2);
-    expect(
-      events.map((event) => {
-        const post = decodeSignBidirectionalEventNotificationPayload(event.payload);
-        return [post.requestId, decodeSignBidirectionalNotification(post.event).requestsPath];
-      }),
-    ).toEqual([
-      [REQUEST_A, [4]],
-      [REQUEST_B, [7]],
-    ]);
-  });
-});
 
 /**
  * One row of the post table: a post sequence → the exact expected event log.
@@ -348,23 +272,13 @@ describe("respondBidirectional", () => {
     ]);
   });
 
-  it("keeps the three event kinds apart by name in one shared log", async () => {
+  it("keeps the two event kinds apart by name in one shared log", async () => {
     // One circuit of each kind through the same threaded context: the log
-    // holds three differently-named events a reader can partition.
+    // holds two differently-named events a reader can partition.
     const { contract, ctx, contractAddress } = await deployContract("respond");
     const afterRespond = await contract.circuits.respond(ctx, SIG_1);
-    const afterNotify = await contract.circuits.signBidirectional(
-      afterRespond.context,
-      REQUEST_A,
-      signetCircuits.constructSignBidirectionalEventNotificationV1(NOTIFYING_CALLER, 1n, [
-        4n,
-        0n,
-        0n,
-        0n,
-      ]),
-    );
     const { context } = await contract.circuits.respondBidirectional(
-      afterNotify.context,
+      afterRespond.context,
       RESPOND_1,
     );
 
@@ -373,7 +287,6 @@ describe("respondBidirectional", () => {
     );
     expect(names).toEqual([
       SignetEventName.SignatureRespondedEvent,
-      SignetEventName.SignBidirectionalEvent,
       SignetEventName.RespondBidirectionalEvent,
     ]);
   });

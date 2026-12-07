@@ -1,13 +1,20 @@
 // SignetRequestResponseReader over stub sources: the requester ledger is
 // encoded with the canonical descriptors into a StateValue tree (the shape
 // the indexer returns) and served through a stub state source; the signet
-// contract's responses are served as decoded events through a stub event
+// responder's responses are served as decoded events through a stub event
 // source (built by the test-local encode twins in signet-event-fixtures.ts).
 // No network, no compiled contract.
 
-import { CompactTypeUnsignedInteger, StateMap, StateValue } from "@midnight-ntwrk/compact-runtime";
+import {
+  ChargedState,
+  CompactTypeUnsignedInteger,
+  ContractState,
+  StateMap,
+  StateValue,
+} from "@midnight-ntwrk/compact-runtime";
+import { SerializedContractState } from "@midnight-ntwrk/midnight-js-types";
 import { computeAddress, SigningKey } from "ethers";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   calculateRequestId,
@@ -31,6 +38,7 @@ import {
   SignetRequestResponseReader,
   TxParamType,
 } from "../src/index.ts";
+import { recoverSignatureResponseSigner } from "../src/signature-response-verification.ts";
 import { signBidirectionalEventDescriptor } from "../src/signet-evtype2tx-requests.ts";
 // Package-internal descriptors, imported from their defining modules.
 import { requestIdType } from "../src/signet-requests.ts";
@@ -40,11 +48,26 @@ import {
   secp256k1PublicKeyOf,
 } from "../src/testing.ts";
 import {
+  indexedEventsOf,
   notificationEventOf,
   respondBidirectionalEventOf,
   signatureRespondedEventOf,
   streamOf,
 } from "./signet-event-fixtures.ts";
+
+// Calls through to the real recovery, so tests can count how often the
+// reader pays for one.
+vi.mock(import("../src/signature-response-verification.ts"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    recoverSignatureResponseSigner: vi.fn(actual.recoverSignatureResponseSigner),
+  };
+});
+
+beforeEach(() => {
+  vi.mocked(recoverSignatureResponseSigner).mockClear();
+});
 
 // The ERC20 transfer(address,uint256) selector: a realistic calldata fixture.
 const ERC20_TRANSFER_SELECTOR = new Uint8Array([0xa9, 0x05, 0x9c, 0xbb]);
@@ -63,8 +86,9 @@ const UNKNOWN_ID_HEX = requestIdHex(bytes(32, 0x30));
 // when reading REQUEST_ID's posts. Routing data only, so it needs no record.
 const FOREIGN_REQUEST_ID = bytes(32, 0x31);
 
-const REQUESTER_ADDRESS = "requester-contract-address";
-const SIGNET_CONTRACT_ADDRESS = "signet-contract-address";
+// REQUEST's `sender`: the reader's lookup drops a record read from any other address.
+const REQUESTER_ADDRESS = "00".repeat(32);
+const RESPONDER_CONTRACT_ADDRESS = "responder-contract-address";
 
 /**
  * Known-good request record for a `transfer(vault, amount)` deposit: the
@@ -72,7 +96,7 @@ const SIGNET_CONTRACT_ADDRESS = "signet-contract-address";
  */
 const REQUEST: SignBidirectionalEvent = {
   sender: { bytes: new Uint8Array(32) },
-  keyVersion: 1n,
+  keyVersion: 2n,
   path: new Uint8Array(32),
   algo: MPCSignatureAlgorithm.ecdsa,
   signatureDest: MPCDestination.unused,
@@ -154,6 +178,13 @@ const requesterState = (): StateValue => {
     .arrayPush(StateValue.newCell({ value: u64.toValue(1n), alignment: u64.alignment() }));
 };
 
+/** The requester state as the indexer serves it: a serialized ledger-9 contract state. */
+const requesterRead = (): { contractState: SerializedContractState } => {
+  const contractState = new ContractState();
+  contractState.data = new ChargedState(requesterState());
+  return { contractState: SerializedContractState.fromBytes("v9", contractState.serialize()) };
+};
+
 // A respond-bidirectional record for the response tests: a synthetic
 // signature and digest (the reader decodes, verification is the CLIENT's job).
 const RESPOND_BIDIRECTIONAL: RespondBidirectionalEvent = {
@@ -212,7 +243,7 @@ const makeReader = (
     queryContractState: (contractAddress) => {
       expect(contractAddress).toBe(REQUESTER_ADDRESS);
       queries.requester += 1;
-      return Promise.resolve({ data: requesterState() });
+      return Promise.resolve(requesterRead());
     },
   };
   const events: SignetMiscEvent[] = [
@@ -228,14 +259,13 @@ const makeReader = (
   const reader = new SignetRequestResponseReader({
     requesterContractAddress: REQUESTER_ADDRESS,
     requesterRequestsPath: [0],
-    signetContractAddress: SIGNET_CONTRACT_ADDRESS,
+    responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
     publicDataProvider,
     eventSource: {
-      streamSignetEvents: (contractAddress, options) => {
-        expect(contractAddress).toBe(SIGNET_CONTRACT_ADDRESS);
-        expect(options).toBeUndefined();
+      streamSignetEvents: (contractAddress) => {
+        expect(contractAddress).toBe(RESPONDER_CONTRACT_ADDRESS);
         queries.events += 1;
-        return streamOf(events);
+        return streamOf(indexedEventsOf(events));
       },
     },
   });
@@ -265,15 +295,50 @@ describe("getSignatureRequest", () => {
     expect(queries.requester).toBe(1);
   });
 
+  it("throws for a record whose sender is not the requester contract", async () => {
+    // The state holds REQUEST under its real id, but is served for an address
+    // REQUEST's sender does not name.
+    const reader = new SignetRequestResponseReader({
+      requesterContractAddress: "11".repeat(32),
+      requesterRequestsPath: [0],
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
+      publicDataProvider: { queryContractState: () => Promise.resolve(requesterRead()) },
+      eventSource: { streamSignetEvents: () => streamOf([]) },
+    });
+    await expect(reader.getSignatureRequest(REQUEST_ID_HEX)).rejects.toThrow(
+      /not on the requester contract's ledger/,
+    );
+  });
+
   it("throws when the requester contract has no state", async () => {
     const reader = new SignetRequestResponseReader({
       requesterContractAddress: REQUESTER_ADDRESS,
       requesterRequestsPath: [0],
-      signetContractAddress: SIGNET_CONTRACT_ADDRESS,
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
       publicDataProvider: { queryContractState: () => Promise.resolve(null) },
       eventSource: { streamSignetEvents: () => streamOf([]) },
     });
     await expect(reader.getSignatureRequest(REQUEST_ID_HEX)).rejects.toThrow(/is it deployed/);
+  });
+
+  it("names the requester when its state does not decode", async () => {
+    const serialized = requesterRead().contractState.serialize();
+    const truncated = SerializedContractState.fromBytes(
+      "v9",
+      serialized.subarray(0, serialized.length - 8),
+    );
+    const reader = new SignetRequestResponseReader({
+      requesterContractAddress: REQUESTER_ADDRESS,
+      requesterRequestsPath: [0],
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
+      publicDataProvider: {
+        queryContractState: () => Promise.resolve({ contractState: truncated }),
+      },
+      eventSource: { streamSignetEvents: () => streamOf([]) },
+    });
+    await expect(reader.getSignatureRequest(REQUEST_ID_HEX)).rejects.toThrow(
+      `the "v9" state of requester contract '${REQUESTER_ADDRESS}' does not decode as a ledger-9 contract state`,
+    );
   });
 });
 
@@ -312,37 +377,41 @@ describe("getSignatureRespondedEvents", () => {
     const reader = new SignetRequestResponseReader({
       requesterContractAddress: REQUESTER_ADDRESS,
       requesterRequestsPath: [0],
-      signetContractAddress: SIGNET_CONTRACT_ADDRESS,
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
       publicDataProvider: {
-        queryContractState: () => Promise.resolve({ data: requesterState() }),
+        queryContractState: () => Promise.resolve(requesterRead()),
       },
       eventSource: {
         streamSignetEvents: () =>
-          streamOf([
-            undecodableNotification,
-            signatureRespondedEventOf(REQUEST_ID, GENUINE_RESPONSE),
-          ]),
+          streamOf(
+            indexedEventsOf([
+              undecodableNotification,
+              signatureRespondedEventOf(REQUEST_ID, GENUINE_RESPONSE),
+            ]),
+          ),
       },
     });
     expect(await reader.getSignatureRespondedEvents(REQUEST_ID_HEX)).toEqual([GENUINE_RESPONSE]);
   });
 
-  it("bounds the event scan by signetEventsFromBlock", async () => {
+  it("bounds the event scan by responderEventsFromBlock", async () => {
     const seen: unknown[] = [];
     const reader = new SignetRequestResponseReader({
       requesterContractAddress: REQUESTER_ADDRESS,
       requesterRequestsPath: [0],
-      signetContractAddress: SIGNET_CONTRACT_ADDRESS,
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
       publicDataProvider: {
-        queryContractState: () => Promise.resolve({ data: requesterState() }),
+        queryContractState: () => Promise.resolve(requesterRead()),
       },
       eventSource: {
         streamSignetEvents: (_contractAddress, options) => {
           seen.push(options);
-          return streamOf([signatureRespondedEventOf(REQUEST_ID, GENUINE_RESPONSE)]);
+          return streamOf(
+            indexedEventsOf([signatureRespondedEventOf(REQUEST_ID, GENUINE_RESPONSE)]),
+          );
         },
       },
-      signetEventsFromBlock: 382000,
+      responderEventsFromBlock: 382000,
     });
     expect(await reader.getSignatureRespondedEvents(REQUEST_ID_HEX)).toEqual([GENUINE_RESPONSE]);
     expect(seen).toStrictEqual([{ fromBlock: 382000 }]);
@@ -410,19 +479,58 @@ describe("getVerifiedSignatureRespondedEvent", () => {
     const { reader } = makeReader([], [], {
       signatureResponses: [GENUINE_RESPONSE],
     });
-    const { verified, verdicts } = await reader.getVerifiedSignatureRespondedEvent(
+    expect(
+      await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS),
+    ).toBeUndefined();
+    expect(recoverSignatureResponseSigner).not.toHaveBeenCalled();
+  });
+
+  it.each(VERDICT_CASES)("resolves $name", async ({ posts, expectedSigner, verifiedPost }) => {
+    const { reader } = makeReader(posts);
+    expect(await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, expectedSigner)).toEqual(
+      verifiedPost === undefined ? undefined : posts[verifiedPost],
+    );
+  });
+
+  it("stops verifying at the first valid post", async () => {
+    const { reader } = makeReader([GENUINE_RESPONSE, IMPOSTER_RESPONSE, UNDECODABLE_RESPONSE]);
+    expect(await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS)).toEqual(
+      GENUINE_RESPONSE,
+    );
+    expect(recoverSignatureResponseSigner).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a valid response already read without touching the event source", async () => {
+    const { reader, queries } = makeReader([IMPOSTER_RESPONSE, GENUINE_RESPONSE]);
+    await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS);
+    expect(await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS)).toEqual(
+      GENUINE_RESPONSE,
+    );
+    expect(queries.events).toBe(1);
+    expect(recoverSignatureResponseSigner).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("getSignatureResponseVerdicts", () => {
+  it("judges a repeated post once, as one candidate", async () => {
+    const { reader } = makeReader([IMPOSTER_RESPONSE, IMPOSTER_RESPONSE, GENUINE_RESPONSE]);
+    const { verified, verdicts } = await reader.getSignatureResponseVerdicts(
       REQUEST_ID_HEX,
       MPC_ADDRESS,
     );
-    expect(verified).toBeUndefined();
-    expect(verdicts).toEqual([]);
+    expect(verified).toEqual(GENUINE_RESPONSE);
+    expect(verdicts.map((verdict) => verdict.response)).toEqual([
+      IMPOSTER_RESPONSE,
+      GENUINE_RESPONSE,
+    ]);
+    expect(recoverSignatureResponseSigner).toHaveBeenCalledTimes(2);
   });
 
   it.each(VERDICT_CASES)(
     "resolves $name",
     async ({ posts, expectedSigner, verifiedPost, rejectedReasons }) => {
       const { reader } = makeReader(posts);
-      const { verified, verdicts } = await reader.getVerifiedSignatureRespondedEvent(
+      const { verified, verdicts } = await reader.getSignatureResponseVerdicts(
         REQUEST_ID_HEX,
         expectedSigner,
       );
@@ -452,6 +560,103 @@ describe("getVerifiedSignatureRespondedEvent", () => {
       });
     },
   );
+});
+
+describe("polling the same request again", () => {
+  // The responder's event log, growing between polls: the imposter's post
+  // sits in block 10, and the MPC's lands in block 12 after the first poll.
+  const IMPOSTER_EVENT = indexedEventsOf(
+    [signatureRespondedEventOf(REQUEST_ID, IMPOSTER_RESPONSE)],
+    10,
+  );
+  const BOTH_EVENTS = indexedEventsOf(
+    [
+      signatureRespondedEventOf(REQUEST_ID, IMPOSTER_RESPONSE),
+      respondBidirectionalEventOf(REQUEST_ID, RESPOND_BIDIRECTIONAL),
+      signatureRespondedEventOf(REQUEST_ID, GENUINE_RESPONSE),
+    ],
+    10,
+  );
+
+  it("resumes each scan at the block of the last event read and verifies only new posts", async () => {
+    let log = IMPOSTER_EVENT;
+    const scans: unknown[] = [];
+    const reader = new SignetRequestResponseReader({
+      requesterContractAddress: REQUESTER_ADDRESS,
+      requesterRequestsPath: [0],
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
+      publicDataProvider: { queryContractState: () => Promise.resolve(requesterRead()) },
+      eventSource: {
+        streamSignetEvents: (_contractAddress, options) => {
+          scans.push(options);
+          const fromBlock = options?.fromBlock ?? 0;
+          return streamOf(log.filter((event) => event.blockHeight >= fromBlock));
+        },
+      },
+      responderEventsFromBlock: 5,
+    });
+
+    expect(
+      await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS),
+    ).toBeUndefined();
+    expect(
+      await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS),
+    ).toBeUndefined();
+    // The imposter's post is re-read by the second scan and judged by the first alone.
+    expect(recoverSignatureResponseSigner).toHaveBeenCalledTimes(1);
+
+    log = BOTH_EVENTS;
+    expect(await reader.getVerifiedSignatureRespondedEvent(REQUEST_ID_HEX, MPC_ADDRESS)).toEqual(
+      GENUINE_RESPONSE,
+    );
+    expect(recoverSignatureResponseSigner).toHaveBeenCalledTimes(2);
+    expect(scans).toStrictEqual([{ fromBlock: 5 }, { fromBlock: 10 }, { fromBlock: 10 }]);
+
+    // Both kinds were kept by the scans above, and this one resumes past them.
+    expect(await reader.getRespondBidirectionalEvents(REQUEST_ID_HEX)).toEqual([
+      RESPOND_BIDIRECTIONAL,
+    ]);
+    expect(scans.at(-1)).toStrictEqual({ fromBlock: 12 });
+  });
+
+  it("scans the whole history first when no lower bound is configured", async () => {
+    const scans: unknown[] = [];
+    const reader = new SignetRequestResponseReader({
+      requesterContractAddress: REQUESTER_ADDRESS,
+      requesterRequestsPath: [0],
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
+      publicDataProvider: { queryContractState: () => Promise.resolve(requesterRead()) },
+      eventSource: {
+        streamSignetEvents: (_contractAddress, options) => {
+          scans.push(options);
+          return streamOf(IMPOSTER_EVENT);
+        },
+      },
+    });
+    await reader.getSignatureRespondedEvents(REQUEST_ID_HEX);
+    await reader.getSignatureRespondedEvents(REQUEST_ID_HEX);
+    expect(scans).toStrictEqual([undefined, { fromBlock: 10 }]);
+  });
+
+  it("returns an attested post already read without touching the event source", async () => {
+    const { reader, queries } = makeReader(
+      [],
+      [RESPOND_BIDIRECTIONAL, ATTESTED_RESPOND_BIDIRECTIONAL],
+    );
+    await reader.getVerifiedRespondBidirectionalEvent(
+      REQUEST_ID_HEX,
+      ATTESTED_OUTPUT,
+      MPC_RESPONSE_KEY,
+    );
+    expect(
+      await reader.getVerifiedRespondBidirectionalEvent(
+        REQUEST_ID_HEX,
+        ATTESTED_OUTPUT,
+        MPC_RESPONSE_KEY,
+      ),
+    ).toEqual(ATTESTED_RESPOND_BIDIRECTIONAL);
+    expect(queries.events).toBe(1);
+  });
 });
 
 describe("verification over decoded events already in hand", () => {
@@ -573,6 +778,40 @@ describe("getRespondBidirectionalEvents", () => {
 
   it("ignores events under other signet names", async () => {
     const { reader } = makeReader([GENUINE_RESPONSE], [RESPOND_BIDIRECTIONAL]);
+    expect(await reader.getRespondBidirectionalEvents(REQUEST_ID_HEX)).toEqual([
+      RESPOND_BIDIRECTIONAL,
+    ]);
+  });
+
+  // Byte 40 of a respond-bidirectional payload is the output kind, and 3
+  // names no OutputKind variant, so decoding this post throws.
+  const unknownOutputKindPost = (requestId: Uint8Array): SignetMiscEvent => {
+    const event = respondBidirectionalEventOf(requestId, RESPOND_BIDIRECTIONAL);
+    event.payload[40] = 3;
+    return event;
+  };
+
+  it.each([
+    { declaredUnder: "another request id", undecodable: unknownOutputKindPost(FOREIGN_REQUEST_ID) },
+    { declaredUnder: "its own request id", undecodable: unknownOutputKindPost(REQUEST_ID) },
+  ])("skips an undecodable post declared under $declaredUnder", async ({ undecodable }) => {
+    const reader = new SignetRequestResponseReader({
+      requesterContractAddress: REQUESTER_ADDRESS,
+      requesterRequestsPath: [0],
+      responderContractAddress: RESPONDER_CONTRACT_ADDRESS,
+      publicDataProvider: {
+        queryContractState: () => Promise.resolve(requesterRead()),
+      },
+      eventSource: {
+        streamSignetEvents: () =>
+          streamOf(
+            indexedEventsOf([
+              undecodable,
+              respondBidirectionalEventOf(REQUEST_ID, RESPOND_BIDIRECTIONAL),
+            ]),
+          ),
+      },
+    });
     expect(await reader.getRespondBidirectionalEvents(REQUEST_ID_HEX)).toEqual([
       RESPOND_BIDIRECTIONAL,
     ]);

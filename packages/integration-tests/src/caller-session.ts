@@ -15,10 +15,8 @@ import {
   type Ledger as CallerLedger,
   ledger as callerContractLedger,
 } from "@midnight-integration/test-caller-contract";
+import { ContractState } from "@midnight-ntwrk/compact-runtime";
 import { findDeployedContract, type FoundContract } from "@midnight-ntwrk/midnight-js/contracts";
-// midnight-js reads a process-global network id (unlike compact-js, which
-// takes it explicitly). The context builder sets it once per session.
-import { setNetworkId } from "@midnight-ntwrk/midnight-js/network-id";
 import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
 import {
   hexToBytes,
@@ -32,8 +30,8 @@ import {
 import {
   deriveAccountKeys,
   getMidnightNodeConfig,
-  initialiseWalletFacade,
-  type WalletFacade,
+  type OpenedWallet,
+  openSyncedWallet,
 } from "@sig-net/midnight-contract-deploy";
 import { expect } from "vitest";
 
@@ -89,9 +87,9 @@ export interface CallerE2eSession {
  * @returns The session.
  */
 export function createCallerE2eSession(env: NodeJS.ProcessEnv): CallerE2eSession {
-  let sharedWallet: { facade: WalletFacade; context: CallerContext } | undefined;
+  let sharedWallet: { wallet: OpenedWallet; context: CallerContext } | undefined;
 
-  // MPC-style readers over the caller (requester) / signet contract pair,
+  // MPC-style readers over the caller (requester) / signet responder pair,
   // built lazily on first use and keyed by the request map's ledger field
   // position (the caller keeps one map per schema width). Backed by a fresh
   // indexerPublicDataProvider so they read RAW ledger state exactly as the
@@ -103,11 +101,9 @@ export function createCallerE2eSession(env: NodeJS.ProcessEnv): CallerE2eSession
     async callerContext(): Promise<CallerContext> {
       if (!sharedWallet) {
         const nodeConfig = getMidnightNodeConfig(env);
-        setNetworkId(nodeConfig.networkId);
         const keys = deriveAccountKeys(requireEnv(env, "INVOKER_SEED"), nodeConfig.networkId);
-        const facade = await initialiseWalletFacade(keys, nodeConfig);
-        await facade.start(keys.shieldedSecretKeys, keys.dustSecretKey);
-        await facade.waitForSyncedState();
+        const wallet = await openSyncedWallet({ keys, config: nodeConfig, label: "invoker", env });
+        const facade = wallet.facade;
 
         const contractAddress = requireEnv(env, "MIDNIGHT_CALLER_CONTRACT_ADDRESS");
         const providers = buildCallerProviders(facade, keys, nodeConfig);
@@ -124,9 +120,9 @@ export function createCallerE2eSession(env: NodeJS.ProcessEnv): CallerE2eSession
           privateStateId: CALLER_PRIVATE_STATE_ID,
           initialPrivateState: privateState,
         });
-        sharedWallet = { facade, context: { providers, caller, contractAddress } };
+        sharedWallet = { wallet, context: { providers, caller, contractAddress } };
       }
-      await sharedWallet.facade.waitForSyncedState();
+      await sharedWallet.wallet.facade.waitForSyncedState();
       return sharedWallet.context;
     },
 
@@ -144,10 +140,10 @@ export function createCallerE2eSession(env: NodeJS.ProcessEnv): CallerE2eSession
           requesterContractAddress: requireEnv(env, "MIDNIGHT_CALLER_CONTRACT_ADDRESS"),
           // The caller contract is flat, so a field number is a depth-1 path.
           requesterRequestsPath: [requestsIndexField],
-          signetContractAddress: requireEnv(env, "MIDNIGHT_SIGNET_CONTRACT_ADDRESS"),
+          responderContractAddress: requireEnv(env, "MIDNIGHT_RESPONDER_CONTRACT_ADDRESS"),
           publicDataProvider,
           // The MPC's responses are read from the contract events the
-          // signet contract emits, queried from the same indexer.
+          // signet responder emits, queried from the same indexer.
           eventSource: signetEventSourceFromIndexer({ queryUrl: nodeConfig.indexerUrl }),
         });
         sharedReaders.set(requestsIndexField, reader);
@@ -156,7 +152,7 @@ export function createCallerE2eSession(env: NodeJS.ProcessEnv): CallerE2eSession
     },
 
     async stop(): Promise<void> {
-      await sharedWallet?.facade.stop().catch(() => undefined);
+      await sharedWallet?.wallet.stop();
     },
   };
 }
@@ -181,13 +177,13 @@ export type CallerRequestMap = "signBidirectionalEventMap" | "signBidirectionalE
  * @throws {Error} When the contract has no state on-chain.
  */
 export async function readCallerLedger(context: CallerContext): Promise<CallerLedger> {
-  const contractState = await context.providers.publicDataProvider.queryContractState(
+  const read = await context.providers.publicDataProvider.queryContractState(
     context.contractAddress,
   );
-  if (!contractState) {
+  if (!read) {
     throw new Error(`no contract state found at ${context.contractAddress}`);
   }
-  return callerContractLedger(contractState.data);
+  return callerContractLedger(read.contractState.deserialize({ v9: ContractState }).data);
 }
 
 /**

@@ -1,8 +1,9 @@
-# Publishes the four npm packages, in dependency order:
+# Publishes the five npm packages, in dependency order:
 #
 #   @sig-net/midnight-serde           (packages/midnight-serde-ts)
 #   @sig-net/midnight                 (packages/signet-midnight)
-#   @sig-net/midnight-contract        (packages/signet-contract)
+#   @sig-net/midnight-signer          (packages/signet-signer)
+#   @sig-net/midnight-responder       (packages/signet-responder)
 #   @sig-net/midnight-contract-deploy (packages/signet-contract-deploy)
 #
 # plus the signet-midnight-serde crate (packages/midnight-serde-rs) to
@@ -57,7 +58,7 @@ jobs:
             echo "::error::stable tag $GITHUB_REF_NAME is not on main; only prerelease (-rc) tags may come from other branches"
             exit 1
           }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           registry-url: "https://registry.npmjs.org"
@@ -75,57 +76,52 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
-          # Launcher pinned to compact-v0.5.1 (never releases/latest): the
+          # Launcher pinned to compact-v0.5.3 (never releases/latest): the
           # toolchain is frozen, so bump this tag deliberately.
           if ! command -v compact >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
-              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.1/compact-installer.sh
-            echo "85e74a53ae4a67b31fa4d854f3b6ffb4c29f7c53e3372c5008b6a4729a8b4a73  /tmp/compact-installer.sh" | sha256sum -c
+              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
+            echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # The workspace tracks the ledger-9 toolchain line: compactc
-          # 0.33.0-rc.2 is a PRERELEASE published on the toolchain's LF home
-          # (LFDT-Minokawa/compact), which the launcher's channel does not
-          # list. Download it directly and let the launcher adopt it. Part of
-          # the ledger-9 MATCHED SET (see docker-compose.yaml's image-tag
-          # comment). Bump it together with the npm stack.
-          RC_DIR="$HOME/.compact/versions/0.33.0-rc.2/x86_64-unknown-linux-musl"
-          if [ ! -x "$RC_DIR/compactc" ]; then
-            mkdir -p "$RC_DIR"
-            curl -fsSL --retry 4 -o /tmp/compactc-rc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.33.0-rc.2/compactc_v0.33.0-rc.2_x86_64-unknown-linux-musl.zip
-            echo "3055ab92bbc8d5bb0d6282b661b83761d2a0de2ee37e21cf7107e25aaf2a9aad  /tmp/compactc-rc.zip" | sha256sum -c
-            unzip -qo /tmp/compactc-rc.zip -d "$RC_DIR"
-            chmod +x "$RC_DIR"/*
+          # compactc 0.36.0 from the toolchain's LF home (LFDT-Minokawa/compact),
+          # fetched by exact URL and checksum, then adopted by the launcher.
+          # Part of the ledger-9 MATCHED SET (see docker-compose.yaml's
+          # image-tag comment). Bump it together with the npm stack.
+          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          if [ ! -x "$COMPACTC_DIR/compactc" ]; then
+            mkdir -p "$COMPACTC_DIR"
+            curl -fsSL --retry 4 -o /tmp/compactc.zip \
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
+            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+            unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
+            chmod +x "$COMPACTC_DIR"/*
           fi
           # `compact update <ver>` adopts an already-on-disk version without
           # downloading. If the launcher refuses (version not in its
           # channel), wire the default symlinks it would have created.
-          compact update 0.33.0-rc.2 || ln -sfn "$RC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
         run: |
-          # The zk-key cache must bust whenever the compiler BUILD changes,
-          # but `compact compile --version` drops the -rc suffix (rc.0 and
-          # rc.2 both print 0.33.0), so an rc bump would silently reuse the
-          # old rc's cached managed/ output against a newer runtime. Read the
-          # rc-qualified version from the default compiler's version directory
-          # (…/versions/<version>/<arch>/compactc) instead.
+          # The zk-key cache must bust on any compiler bump. The version directory
+          # name is the exact pin, whatever `compact compile --version` prints.
           target="$(readlink -f "$(command -v compactc)")"
           version="$(basename "$(dirname "$(dirname "$target")")")"
           case "$version" in [0-9]*) ;; *) version="$(compact compile --version)" ;; esac
           echo "version=$(printf '%s' "$version" | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
       - name: Install dependencies (frozen, from the committed yarn.lock)
         run: yarn install --immutable
-      - name: Verify the four package versions move in lockstep (and match the tag)
+      - name: Verify the five package versions move in lockstep (and match the tag)
         run: |
           V_SERDE=$(node -p "require('./packages/midnight-serde-ts/package.json').version")
           V_MIDNIGHT=$(node -p "require('./packages/signet-midnight/package.json').version")
-          V_CONTRACT=$(node -p "require('./packages/signet-contract/package.json').version")
+          V_CONTRACT=$(node -p "require('./packages/signet-signer/package.json').version")
+          V_RESPONDER=$(node -p "require('./packages/signet-responder/package.json').version")
           V_DEPLOY=$(node -p "require('./packages/signet-contract-deploy/package.json').version")
-          if [ "$V_MIDNIGHT" != "$V_SERDE" ] || [ "$V_MIDNIGHT" != "$V_CONTRACT" ] || [ "$V_MIDNIGHT" != "$V_DEPLOY" ]; then
-            echo "::error::package versions diverge: @sig-net/midnight-serde=$V_SERDE @sig-net/midnight=$V_MIDNIGHT @sig-net/midnight-contract=$V_CONTRACT @sig-net/midnight-contract-deploy=$V_DEPLOY"
+          if [ "$V_MIDNIGHT" != "$V_SERDE" ] || [ "$V_MIDNIGHT" != "$V_CONTRACT" ] || [ "$V_MIDNIGHT" != "$V_RESPONDER" ] || [ "$V_MIDNIGHT" != "$V_DEPLOY" ]; then
+            echo "::error::package versions diverge: @sig-net/midnight-serde=$V_SERDE @sig-net/midnight=$V_MIDNIGHT @sig-net/midnight-signer=$V_CONTRACT @sig-net/midnight-responder=$V_RESPONDER @sig-net/midnight-contract-deploy=$V_DEPLOY"
             exit 1
           fi
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -135,23 +131,31 @@ jobs:
           fi
       - name: Compile (skip-zk)
         run: yarn compile
-      # Restore-only: ci.yml's integration job owns saving this cache (it
-      # generates BOTH contracts' keys, whereas this job generates only
-      # signet-contract's, so a save from here would poison the key).
+      # Restore-only: ci.yml's integration job owns saving this cache.
       - name: Restore prebuilt zk proving keys
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            packages/signet-contract/src/managed
+            packages/signet-signer/src/managed
             packages/test-caller-contract/src/managed
-          key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact') }}
-      - name: Ensure signet-contract prover keys (the published managed assets carry them)
+          key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact', '!packages/signet-responder/src/*.compact') }}
+      - name: Ensure signet-signer and test-caller zk keys (the published managed assets and the test caller's unit tests need them)
         run: |
-          if ls packages/signet-contract/src/managed/keys/*.prover >/dev/null 2>&1; then
-            echo "prover keys present (restored from the cache), skipping keygen"
+          if ls packages/signet-signer/src/managed/keys/*.prover >/dev/null 2>&1; then
+            echo "signet-signer prover keys present (restored from the cache), skipping keygen"
           else
-            yarn compile:signet-contract:zk
+            yarn compile:signet-signer:zk
           fi
+          if ls packages/test-caller-contract/src/managed/test-caller-contract/keys/*.prover >/dev/null 2>&1; then
+            echo "test-caller prover keys present (restored from the cache), skipping keygen"
+          else
+            yarn compile:test-caller-contract:zk
+          fi
+      # No cargo cache here, for the same reason as the toolchain: a publish
+      # job trades build time for no cache-poisoning surface. The lock check
+      # refuses a bundle whose hashes differ from the committed ones.
+      - name: Build signet-responder's zk bundle (the published managed assets carry it)
+        run: yarn compile:signet-responder:zk
       - name: Build (typecheck, emit each published package's dist)
         run: yarn build
       - name: Unit tests (simulator-only, offline)
@@ -162,7 +166,8 @@ jobs:
           for entry in \
             "midnight-serde-ts:@sig-net/midnight-serde" \
             "signet-midnight:@sig-net/midnight" \
-            "signet-contract:@sig-net/midnight-contract" \
+            "signet-signer:@sig-net/midnight-signer" \
+            "signet-responder:@sig-net/midnight-responder" \
             "signet-contract-deploy:@sig-net/midnight-contract-deploy"; do
             dir="${entry%%:*}"
             name="${entry#*:}"
@@ -226,7 +231,7 @@ jobs:
       - name: Authenticate with crates.io (OIDC, no stored secret)
         if: steps.version.outputs.skip != 'true'
         id: auth
-        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish signet-midnight-serde to crates.io
         if: steps.version.outputs.skip != 'true'
         run: cargo publish --locked

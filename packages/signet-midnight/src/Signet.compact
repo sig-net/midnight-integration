@@ -7,11 +7,11 @@
 //    - client contract(s): contracts on the Midnight blockchain that integrate with the Signet
 //                          Distributed MPC network to execute arbitrary transactions on foreign
 //                          blockchains.
-//    - Signet singleton: a single contract on the Midnight blockchain through which clients notify
-//                        the MPC of signature requests, and through which the MPC posts back
-//                        signatures and signed attestations of foreign executions. Each post is
-//                        emitted as a contract event (the execution outputs themselves travel off
-//                        chain).
+//    - Signet signer: a single contract on the Midnight blockchain through which clients notify
+//                        the MPC of signature requests.
+//    - Signet responder: the contract through which the MPC posts back signatures and signed
+//                        attestations of foreign executions, each emitted as a contract event
+//                        (the execution outputs themselves travel off chain).
 //
 //  Usage:
 //   // Import this module at the start of a contract (resolved through node_modules via COMPACT_PATH):
@@ -22,7 +22,7 @@
 //  - RequestId: 32-byte id derived by calculateRequestIdV1.
 //  - SignBidirectionalEventMapV1: the RequestId -> SignBidirectionalEventV1 map a client contract
 //    declares in its own ledger for the MPC to read requests from.
-//  - SignetSigner: the contract interface client contracts call to notify the Signet singleton.
+//  - SignetSigner: the contract interface client contracts call to notify the Signet signer.
 //  - SignBidirectionalEventNotification: the notification delivered through that call, versioned by
 //    the version byte it carries.
 //  - SignatureRespondedEventV1: the MPC's posted signature answering a request.
@@ -30,25 +30,25 @@
 //    (executed, failed or unviable).
 //
 //  The V1 suffix marks the wire and hash-domain artefacts of protocol version 1 (the structs the
-//  ledger stores and the singleton emits, and the circuits that hash, verify or construct them).
+//  ledger stores and the signet contracts emit, and the circuits that hash, verify or construct them).
 //  Vocabulary shared across versions (RequestId, OutputKind, Signature, the enums, the transaction
 //  parameter structs, which TxParamType tags) and the version-tagged notification carry no suffix.
 //
 // These key types are best understood within the sign bidirectional flow that they enable:
 // 1. Client contract stores a SignBidirectionalEvent in a SignBidirectionalEventMap in its own ledger
 //    (against the calculated RequestId) and requests a signature from the MPC via a cross contract call
-//    against the SignetSigner interface. The Signet singleton emits the SignBidirectionalEventNotification
+//    against the SignetSigner interface. The Signet signer emits the SignBidirectionalEventNotification
 //    as a contract event.
-// 2. MPC polls the Signet singleton contract's events for SignBidirectionalEventNotifications and
+// 2. MPC polls the Signet signer's events for SignBidirectionalEventNotifications and
 //    uses each one to look the declared SignBidirectionalEvent signature request up in the named
 //    client's own ledger. It generates the signature and posts a SignatureRespondedEvent (the requested
-//    signature) through the Signet singleton, which emits it as a contract event.
-// 3. Client polls the Signet singleton contract's SignatureRespondedEvent events, identifying the response
+//    signature) through the Signet responder, which emits it as a contract event.
+// 3. Client polls the Signet responder contract's SignatureRespondedEvent events, identifying the response
 //    associated with their request by RequestId. Clients validate the signature is correct by checking with
 //    the requested signing key. Then it broadcasts the signed txn to the target chain.
 // 4. MPC observes the txn's outcome in a final block on the target chain (executed, failed,
 //    or unviable when another request's transaction took its nonce) and posts a
-//    RespondBidirectionalEvent attestation through the Signet singleton, which emits it as a
+//    RespondBidirectionalEvent attestation through the Signet responder, which emits it as a
 //    contract event beside the request id.
 //    The client polls its request's posts and takes the first one that verifies over the request id,
 //    block height, output kind and output. The client obtains the execution output off chain (for EVM: the mined
@@ -90,18 +90,18 @@ module Signet {
     // ---- RequestIdPreimageV1 fields: hashed into the request id, in this order ----
 
     // MPC Key Derivation Parameters.
-    // Every key the MPC signs with is scoped by the requesting contract:
-    //   derivedSigningKey = f(mpcRootKey[keyVersion], caip2ChainId, sender, hex::encode(path))
+    // Every key the MPC signs with is scoped by the requesting contract, and the request
+    // key is derived under the `bidirectional` purpose:
+    //   derivedSigningKey = f(mpcRootKey, keyVersion, "bidirectional", caip2ChainId, sender, hex::encode(path))
     // where caip2ChainId is the CAIP-2 id of the ORIGINATING chain (the Midnight
     // variant for requests made from Midnight contracts), not this record's target
     // executionDest. The path is 32 opaque bytes of the client contract's choosing (e.g. a
     // fixed literal for a contract-owned account or a hash of a caller's secret for
-    // per-user accounts): no format is enforced, and any 32 bytes are valid except
-    // pad(32, "midnight response key"), which is reserved for the MPC response key and refused.
+    // per-user accounts): no format is enforced, and any 32 bytes are a valid path.
     // CRITICAL: the MPC renders the path as hex::encode(path) for key derivation (lowercase hex
     // of the full 32 bytes, no trimming, no 0x prefix). The sender is always part
     // of the derivation, so no contract can reach another contract's derived keys.
-    keyVersion: Uint<8>;        // MPC root-key version to derive from. Currently 1.
+    keyVersion: Uint<8>;        // Version of the MPC signing keys. Always 2.
     sender: ContractAddress;    // Address of the client contract that stores and notifies of this
                                 // request. Set with kernel.self().
     path: Bytes<32>;            // Key derivation path: 32 opaque bytes, client contract's choice.
@@ -176,13 +176,10 @@ module Signet {
     params: Bytes<64>,
     outputDeserializationSchema: Bytes<LenOutputDeserialization>,
   ): SignBidirectionalEventV1<TxParams, LenOutputDeserialization, 0> {
-    assert(keyVersion >= 1, "keyVersion must be >= 1");
+    // Bidirectional requests are key version 2 only: this circuit refuses any other.
+    assert(keyVersion == 2, "keyVersion must be 2");
     assert(signatureDest == MPCDestination.unused, "signatureDest must be unused");
     assert(params == default<Bytes<64>>, "params must be zero");
-    // The protocol reserves the "midnight response key" path for the MPC's
-    // attestation key of this contract (see RespondBidirectionalEventV1), and the
-    // MPC refuses a request that names it.
-    assert(path != pad(32, "midnight response key"), "path is reserved for the MPC response key");
 
     // Shorthand struct fields bind positionally: this list follows the declaration order.
     return SignBidirectionalEventV1<TxParams, LenOutputDeserialization, 0> {
@@ -237,14 +234,14 @@ module Signet {
 
   // Named mapping of RequestId to SignBidirectionalEvent. Declared by client contracts
   // in their ledger. Client contract tells MPC field location of this map when making a cross
-  // contract call, via SignetSigner, to the Signet singleton. The MPC looks here to find
+  // contract call, via SignetSigner, to the Signet signer. The MPC looks here to find
   // SignBidirectionalEvents.
   export new type SignBidirectionalEventMapV1<TxParams, #LenOutputDeserialization> = Map<RequestId, SignBidirectionalEventV1<TxParams, LenOutputDeserialization, 0>>;
 
   // ---- Cross Contract SignBidirectionalEventNotification ---------------------------------------------
 
   // Contract interface used by client contract to make cross contract calls to
-  // Signet singleton to notify the MPC of a SignBidirectionalEvent.
+  // Signet signer to notify the MPC of a SignBidirectionalEvent.
   export contract SignetSigner {
     // Called by client contracts to notify the MPC of a SignBidirectionalEvent.
     circuit signBidirectional(
@@ -258,7 +255,7 @@ module Signet {
     ): [];
   }
 
-  // Notification delivered by client contracts via cross contract call to Signet singleton
+  // Notification delivered by client contracts via cross contract call to Signet signer
   // (via SignetSigner interface) to notify the MPC of a SignBidirectionalEvent.
   export struct SignBidirectionalEventNotification {
     // Notification payload layout version.
@@ -322,10 +319,10 @@ module Signet {
   }
 
   // Counterpart to SignBidirectionalEvent: the MPC generated signature a request asked for.
-  // Posted by the MPC through the Signet singleton for clients to extract and build a
+  // Posted by the MPC through the Signet responder for clients to extract and build a
   // signed transaction from.
   export struct SignatureRespondedEventV1 {
-    // The request this signature answers. Routing data: the singleton emits it
+    // The request this signature answers. Routing data: the responder emits it
     // unverified, and a reader proves the signature against the request's own key.
     requestId: RequestId;
     // The requested signature over the transaction the request describes.
@@ -339,17 +336,16 @@ module Signet {
   //    attestationDigest = calculateSignetAttestationDigestV1(requestId, blockHeight, outputKind, serializedOutputLength, outputHash)
   //    signature = signSECP256k1(mpcResponseKey, attestationDigest)
   //
-  // mpcResponseKey is derived like request signing keys, with the path set to the
-  // fixed "midnight response key" (a protocol string that enters the derivation
-  // verbatim, unlike a request's hex-encoded 32 path bytes):
-  //  mpcResponseKey = f(mpcRootKey[keyVersion], caip2ChainId, sender, "midnight response key")
+  // mpcResponseKey is the contract's attestation key, derived under the `attestation`
+  // purpose from the sender alone, with no path:
+  //  mpcResponseKey = f(mpcRootKey, keyVersion, "attestation", caip2ChainId, sender)
   //
   // The output travels off chain. The event carries everything the digest is
   // computed from, so its signature checks without the output
   // (verifyRespondBidirectionalAttestationV1), and the output checks against the
   // event's length and hash (verifyAttestedOutputV1). The signature
   // is the ONLY thing that distinguishes a genuine post from garbage: the
-  // singleton emits every post unverified.
+  // responder emits every post unverified.
   export struct RespondBidirectionalEventV1 {
     // The request this attestation answers. Signed into the digest: a verified
     // post settles exactly the request it names, so a client consumes this id
@@ -369,9 +365,9 @@ module Signet {
     // calculateAttestedOutputHashV1 of the serialised output, signed into the
     // digest.
     outputHash: Bytes<32>;
-    // The attestation digest the signature is over (calculateSignetAttestationDigestV1),
-    // for off-chain readers. The verifying circuits recompute it from the
-    // fields above and never read this copy.
+    // The attestation digest the signature is over (calculateSignetAttestationDigestV1).
+    // The verifying circuits recompute it from the fields above and refuse an
+    // event whose copy differs.
     digest: Bytes<32>;
     // The MPC's ECDSA signature over the attestation digest.
     signature: Signature;
@@ -418,8 +414,8 @@ module Signet {
 
   // Verifies a RespondBidirectionalEvent's signature against the MPC response
   // key, without the output: recomputes the digest from the event's request
-  // id, block height, output kind, output length and output hash. The event's
-  // digest field is never read. A true result proves the MPC attested this
+  // id, block height, output kind, output length and output hash, and
+  // requires the event's digest field to equal it. A true result proves the MPC attested this
   // outcome for this request, and an output the event carries only as its
   // length and hash: a client that consumes output bytes checks them against
   // that length and hash with verifyAttestedOutputV1, or verifies with
@@ -434,7 +430,10 @@ module Signet {
   // reduces to 0 mod the curve order aborts the circuit rather than returning
   // false, so sift candidate posts off chain first
   // (verifyRespondBidirectionalAttestation). The identity point as
-  // mpcResponseKey always returns false.
+  // mpcResponseKey returns false when the circuit is executed, but that
+  // execution cannot be proved: the curve operations still run in the proved
+  // circuit and fail on it. A contract must therefore refuse the identity
+  // point when it stores its response key.
   export pure circuit verifyRespondBidirectionalAttestationV1(
     respondBidirectionalEvent: RespondBidirectionalEventV1,
     mpcResponseKey: Secp256k1Point
@@ -447,7 +446,9 @@ module Signet {
       respondBidirectionalEvent.outputHash,
     );
 
-    const signatureVerifies = secp256k1EcdsaVerify(
+    // secp256k1EcdsaVerify aborts on the identity point, so the key check
+    // must short-circuit before it.
+    const signed = mpcResponseKey != default<Secp256k1Point> && secp256k1EcdsaVerify(
       digest,
       Secp256k1EcdsaSignature {
         r: respondBidirectionalEvent.signature.bigR.x as Secp256k1Scalar,
@@ -455,7 +456,7 @@ module Signet {
       },
       mpcResponseKey
     );
-    return mpcResponseKey != default<Secp256k1Point> && signatureVerifies;
+    return respondBidirectionalEvent.digest == digest && signed;
   }
 
   // Whether serializedOutput is the output an attestation declares: its width
@@ -480,7 +481,7 @@ module Signet {
   // against the event's length and hash) and the event's signature verifies
   // (verifyRespondBidirectionalAttestationV1, whose byte-order and abort
   // contract applies here too). Client contracts run this before consuming
-  // outputs, as the singleton emits responses unverified. The caller supplies
+  // outputs, as the responder emits responses unverified. The caller supplies
   // serializedOutput at its exact unpadded width.
   export pure circuit verifyRespondBidirectionalEventV1<#serializedOutputLength>(
     serializedOutput: Bytes<serializedOutputLength>,

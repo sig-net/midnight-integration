@@ -7,18 +7,31 @@ node-modules`). Its members live under `packages/`:
   (the midnight-js provider adapters). The ONLY copy of these files.
 - **`packages/signet-midnight`** — the Midnight-side sig-net integration; the point
   of the repo, and the basis for a signet.js Midnight adapter.
-- **`packages/signet-contract`** / **`packages/test-caller-contract`** — one
-  package per Compact contract, no contract/sdk split: the central signet
-  singleton, and the minimal client that exercises it generically. See
+- **`packages/signet-signer`** / **`packages/test-caller-contract`** — one
+  package per Compact contract, no contract/sdk split: the signet signer,
+  and the minimal client that exercises it generically. See
   "Contract packages" below.
+- **`packages/signet-responder`** — the response contract: the MPC's
+  `respond` and `respondBidirectional` circuits. Its `.compact` source is the specification and the JS executor; its
+  zk bundle (`zkir/`, `keys/`) is compiled from `minocrab/`, a Rust crate that
+  writes the same circuits in MinoCrab and refuses to build them unless each
+  one accepts the MPC's call with the same public inputs as compactc's
+  circuit. `minocrab/artifacts.sha256` locks the bundle's hashes: they are
+  the deployed verifier keys, so a change to them is a redeploy. The keys
+  come from the `zkir-v3` that ships with the pinned compactc, so a compactc
+  bump can move them too: `yarn compile:zk` then fails on the lock until it
+  is regenerated deliberately. The crate
+  has a committed Cargo.lock and pinned rust-toolchain.toml; rustfmt and
+  `clippy -D warnings` apply to it.
 - **`packages/test-caller-contract-20-field`** — a 20-field requester contract
   kept ONLY as the lockstep fixture for chunked-ledger raw parsing (past 15
   fields compactc stores ledger fields in a chunk tree; its simulator tests
   pin `@sig-net/midnight`'s field resolver against real compiler output).
   No deploy flow, no notifier, compile is skip-zk only.
 - **`packages/signet-contract-deploy`** — the published, self-contained deploy
-  tooling: the signet-contract deploy flow plus the generic deploy/wallet/config
-  plumbing (`src/plumbing/`) every contract package's deploy script composes.
+  tooling: the signet-signer and signet-responder deploy flows plus the
+  generic deploy/wallet/config plumbing (`src/plumbing/`) every contract
+  package's deploy script composes.
 - **`packages/integration-tests`** — everything that needs a running stack:
   the signet-caller e2e flows (generic and real-EVM) and their setup pipeline.
 - **`packages/midnight-serde-ts`**: `@sig-net/midnight-serde`, a thin wrapper
@@ -36,9 +49,10 @@ Example applications built on these packages (e.g. the ERC20 vault) live in
 from npm.
 
 Run `yarn install` from the repo root — never from inside a member.
-Run `yarn compile` once before `test`, and `yarn compile:zk` before `build`
-(signet-contract's `build` refuses to run without its prover keys): the
-contract packages AND
+Run `yarn compile:zk` (a superset of `yarn compile`) once before `test` and
+`build`: signet-signer's and signet-responder's `build` refuse to run without
+their prover keys, and the test caller's unit tests read the signet signer's
+and its own verifier keys. The contract packages AND
 `packages/signet-midnight` typecheck against their generated `src/managed/`
 output (signet-midnight compiles its Compact module's pure circuits via
 `src/circuits.compact` — skip-zk only, no `compile:zk` script on purpose).
@@ -55,7 +69,7 @@ running or re-deploying the e2e stack. It covers what the test pipeline docs
 redeploys after a circuit change, the fakenet MPC responder hand-off, the
 proof-server OOM playbook, and pacing (zk keygen runs ~10 minutes —
 background the run). It is packaged as a Claude Code skill (`/e2e`), but it
-is plain markdown written for ANY agent or human to follow.
+is plain markdown written for ANY agent to follow.
 
 # NEVER BREAK rules
 
@@ -89,18 +103,20 @@ exception for that specific case.
   unprompted; let them opt in. Before you install, confirm the release is sound: it
   is not deprecated (from the `yarn npm info` above), and after install
   `yarn npm audit` reports no new advisory. The compact toolchain is likewise
-  PINNED, not floating: the launcher (`compact-v0.5.1`) and the compiler
-  (`compactc 0.33.0-rc.2`) are fetched by EXACT URL in the CI/publish workflows,
-  which set `0.33.0-rc.2` as the launcher default; the compile scripts call
+  PINNED, not floating: the launcher (`compact-v0.5.3`) and the compiler
+  (`compactc 0.36.0`) are fetched by EXACT URL in the CI/publish workflows,
+  which set `0.36.0` as the launcher default; the compile scripts call
   `compact compile` against that default, so locally you must pin the same default
-  (`compact update 0.33.0-rc.2`) or your `managed/` output will diverge. The
+  (`compact update 0.36.0`) or your `managed/` output will diverge. The
   launcher tag, the compiler URL, the SHA-256 checksums the workflows verify for
   the two downloads (installer script and compactc zip), the workflow cache
   keys, `COMPACTC_VERSION`, `RUNTIME_VERSION` and every platform hash in
   `COMPILER_BUILDS` in `packages/midnight-serde-conformance/src/toolchain.ts`,
   the npm `@midnightntwrk/*` and `@midnight-ntwrk/*` stack, the image tags in
-  `docker-compose.yaml`, and the README's Prerequisites and
-  Matched set tables are a MATCHED SET — bump them together in one change
+  `docker-compose.yaml`, the minocrab rev and `midnight-*` crate versions
+  in `packages/signet-responder/minocrab/Cargo.toml` (and its
+  `artifacts.sha256`, which a new compactc's `zkir-v3` can move), and the
+  README's Prerequisites and Matched set tables are a MATCHED SET — bump them together in one change
   (recompute each checksum from a fresh download of the new URL). This trigger
   is bidirectional: a request to "update the compact version" AND a request to
   edit a version in the README's tables both mean updating every one of these
@@ -116,7 +132,7 @@ exception for that specific case.
   vitest; entrypoints run under `tsx`. If you think you need a build step, stop and
   ask — a build step is a defect in this workspace, not a missing feature.
   **The one exception is publishing:** the npm-published packages
-  (`@sig-net/midnight`, `@sig-net/midnight-contract`,
+  (`@sig-net/midnight`, `@sig-net/midnight-signer`, `@sig-net/midnight-responder`,
   `@sig-net/midnight-contract-deploy`, `@sig-net/midnight-serde`) additionally emit `dist/` via a
   `tsconfig.build.json`, ship ONLY `dist/` (`files: ["dist"]`; `@sig-net/midnight` also ships `src/*.compact`), and swap their
   entry to it through `publishConfig.exports` at pack time — the monorepo itself
@@ -162,7 +178,7 @@ exception for that specific case.
   lint toolchain, which is Microsoft's own documented transition pattern (they
   publish `@typescript/typescript6` for the same purpose). yarn resolves the
   root to 6.0.3 and nests 7.0.2 under each member, so `yarn build` keeps the
-  native compiler. The published emit is unaffected: building the four `@sig-net/*`
+  native compiler. The published emit is unaffected: building the five `@sig-net/*`
   packages under both compilers yields byte-identical `.js` and `.d.ts` (only
   `.map` sourcemaps differ). DELETE the root pin once typescript-eslint supports
   the 7.1 API; until then, do NOT "tidy" the two versions into one, and remember
@@ -176,9 +192,11 @@ exception for that specific case.
   iteration yields `T`, indexing yields `T | undefined`.
 - **NEVER commit generated compiler output.** Each contract package's
   `src/managed/` is produced by `yarn compile` and is gitignored. Default
-  compile is `--skip-zk` (fast; enough for typecheck + simulator tests); run
-  `compile:zk` only when proving keys are actually needed (real deploys, and
-  signet-contract's `build`). The root `yarn compile:zk` is a SUPERSET of
+  compile is `--skip-zk` (fast; enough for typecheck); run
+  `compile:zk` only when proving keys are actually needed (real deploys,
+  the `build` of signet-signer and signet-responder, and the test caller's
+  unit tests, which read the signet signer's and its own verifier keys: run
+  `yarn compile:zk` before `yarn test`). The root `yarn compile:zk` is a SUPERSET of
   `yarn compile`: it runs `yarn compile` over every member first, then each
   member's `compile:zk`, so members with no `compile:zk` script still get
   their `src/managed/`. Keep it that way: a root `compile:zk` that covers only
@@ -215,8 +233,35 @@ exception for that specific case.
   - Prefer slightly verbose but self-contained over terse but indirect —
     verbosity costs lines; indirection costs comprehension.
 - **The websocket response path is dead. NEVER reintroduce it.** All signature
-  responses flow through the signet contract and are polled. No ws
+  responses flow through the signet responder and are polled. No ws
   subscription, not even "temporarily as a fallback".
+- **Humans read the READMEs, agents read this file. A fact goes where its reader
+  looks.** What a person needs (how the protocol works, how to integrate, what a
+  value means and why) is written in a README, in full. What an agent needs to
+  work here (a rule, a prohibition, the reason a constant has its value) is
+  written in this file. There is no third place: no `DECISIONS.md`, no other
+  record of decisions. Human-facing text (a README, a code comment, a PR
+  description) NEVER sends its reader to an agent file (`AGENTS.md`,
+  `CLAUDE.md`, `.claude/skills/**`): it holds what that reader needs itself.
+  Before adding a fact, name its reader, then put it in that reader's file.
+- **Bidirectional requests are key version 2 only. NEVER reintroduce key version
+  1 or a reserved response key path.** `constructSignBidirectionalEventV1` in
+  `packages/signet-midnight/src/Signet.compact` asserts `keyVersion == 2`, and
+  `SIGNET_DEFAULT_KEY_VERSION` is `2n`. Key version 2 is the first whose
+  derivation path names the key's purpose
+  (`sig.network derivation:2:{purpose}:...`), so a contract's request signing
+  keys (`bidirectional`) and its response key (`attestation`) are disjoint keys
+  of one root. The response key takes no path, so every 32 bytes are an ordinary
+  request path and the circuit refuses none. `keyVersion` stays an argument of
+  the circuit and a field of the request record, hashed into the request id, so
+  a later key version needs no change to the record's layout.
+- **`SYNC_BATCH_SIZE` is 1000 by measurement. Change it only with a new
+  measurement.** The constant in
+  `packages/signet-contract-deploy/src/plumbing/wallet.ts` sets how many indexer
+  events the shielded and DUST wallets apply per batch. The wallet SDK defaults
+  to 10, where per-batch overhead dominates a sync. A full DUST sync measured
+  209 s at a batch of 10, 80 s at 100 and 72 s at 1000, where one core is
+  saturated, so a larger batch buys nothing further.
 - **ALWAYS type.** Every function parameter, return value, variable, and prop must
   have a precise type. Never use `unknown` (and never `any`) as a substitute for
   finding the real type — dig for it in the SDK's type definitions
@@ -269,7 +314,7 @@ exception for that specific case.
   Compact contracts, test files, all of it.
 - **Root scripts that target one member are named `<task>:<package-dir>` — the
   member's directory name in full, never a shorthand.** `compile:test-caller-contract`,
-  `deploy:signet-contract`, `test:integration-tests` — never
+  `deploy:signet-signer`, `test:integration-tests` — never
   `compile:caller` or `deploy:signet`: abbreviations save keystrokes once and
   cost a which-package-was-that lookup forever. (Aggregate scripts like
   `compile` / `build` / `test` take no suffix.) When adding or renaming a root
@@ -277,11 +322,18 @@ exception for that specific case.
   are load-bearing outside package.json: integration tests shell out to root
   scripts by name (see `runRootScript`), and workflows/READMEs quote them.
 
-# Contract packages (`packages/*-contract`)
+- **The phrase is "Night Mode", NEVER "dark mode".** Wherever text describes
+  Midnight bringing privacy to another blockchain (taglines, READMEs, docs,
+  package descriptions, commit messages, PR text, awesome-list entries), the
+  term is **Night Mode**, capitalised exactly so. "Dark mode", in any casing,
+  never appears anywhere in this repository, and a reviewer fixes it on sight.
+  Grep the change for `dark mode` (case-insensitive) before finishing.
 
-The two contract packages share one core layout (the `.compact` source,
+# Contract packages (`packages/*-contract`, `packages/signet-responder`)
+
+The contract packages share one core layout (the `.compact` source,
 `src/index.ts`, `src/witnesses.ts`, `tests/contract.test.ts`); these rules apply to
-both (and to any additional contract package):
+all of them, `packages/signet-responder` included:
 
 - **Compile before you check.** `yarn compile` regenerates `src/managed/`;
   typecheck and tests read its emitted `contract/index.d.ts`.
@@ -293,15 +345,16 @@ both (and to any additional contract package):
   against the generated `Witnesses<PS>` type.
 - **Simulator test pattern** (see `tests/contract.test.ts`):
   `new Contract(witnesses)` → `await contract.initialState(createConstructorContext(ps, CPK))`
-  → `createCircuitContext(circuitId, sampleContractAddress(), CPK, state, ps)` → await
+  → `createCircuitContext({ circuitId, contractAddress: sampleContractAddress(),
+  coinPublicKeyOrZswapState: CPK, contractState: state, privateState: ps })` → await
   circuits (they are async), threading `result.context` forward → decode with
   `ledger(ctx.callContext.currentQueryContext.state)`. Circuit failures reject the
   promise (`await expect(...).rejects.toThrow(...)`). Pure circuits are synchronous,
   called directly via `pureCircuits.<name>(...)`.
 - **The deploy split: generic plumbing in `@sig-net/midnight-contract-deploy`,
   everything contract-specific in the contract's deploy script
-  (`packages/test-caller-contract/deploy.ts`; for signet-contract,
-  `packages/signet-contract-deploy`).** The deploy
+  (`packages/test-caller-contract/deploy.ts`; for signet-signer and
+  signet-responder, `packages/signet-contract-deploy`).** The deploy
   package's deploy/wallet helpers
   (`buildDeployTransaction`, `makeCompiledContract`, `submitUnprovenTransaction`,
   …) know no contract; the deploy script owns the constructor args, witnesses,

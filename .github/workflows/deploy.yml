@@ -1,19 +1,26 @@
-# Deploys the central signet singleton contract (packages/signet-contract) to
-# one Midnight network, at a chosen release tag, from a wallet whose seed is
-# the target environment's DEPLOYER_SEED secret.
+# Deploys one protocol contract, the central signet signer
+# (packages/signet-signer) or the signet responder
+# (packages/signet-responder), to one Midnight network, at a chosen release
+# tag, from a wallet whose seed is the target environment's DEPLOYER_SEED
+# secret.
 #
 # The wallet needs faucet-funded NIGHT and nothing else: the deploy flow
 # registers that NIGHT for dust generation and waits for the first spendable
 # DUST itself.
+#
+# The preprod and mainnet environments also carry a BLOCKFROST_PROJECT_ID
+# secret, the token of a Blockfrost project for that network: Blockfrost
+# serves their public node and indexer.
 #
 # A deploy sets NO contract maintenance authority (the CMA signing key is
 # sampled and dropped), so a deployed contract can never be updated: every run
 # creates a fresh, permanent contract instance, and the only way forward is a
 # new deployment.
 #
-# The record-address job then opens a PR writing the new address into
-# @sig-net/midnight's signetContractAddresses table, so a human reviews the
-# address before it reaches npm consumers.
+# The record-address job then opens a PR writing the new address into the
+# contract's address table in @sig-net/midnight (signerContractAddresses or
+# responderContractAddresses), so a human reviews the address before it
+# reaches npm consumers.
 #
 # The `network` choice options and the GitHub environment names are one set:
 # `environment` resolves from the input, so an option with no matching
@@ -25,12 +32,18 @@ name: deploy
 on:
   workflow_dispatch:
     inputs:
+      contract:
+        description: "Protocol contract to deploy"
+        required: true
+        type: choice
+        options:
+          - signet-signer
+          - signet-responder
       network:
         description: "Midnight network to deploy to (must match a GitHub environment name)"
         required: true
         type: choice
         options:
-          - stagenet
           - preview
           - preprod
           - mainnet
@@ -49,7 +62,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: deploy the signet contract
+    name: deploy ${{ inputs.contract }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Per-network secrets + reviewer gating.
@@ -99,7 +112,7 @@ jobs:
             echo "::error::stable tag $TAG is not on main; only prerelease (-rc) tags may come from other branches"
             exit 1
           }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: lts/*
           # corepack owns yarn: the action's yarn-1 cache probe would die here
@@ -114,43 +127,37 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
-          # Launcher pinned to compact-v0.5.1 (never releases/latest): the
+          # Launcher pinned to compact-v0.5.3 (never releases/latest): the
           # toolchain is frozen, so bump this tag deliberately.
           if ! command -v compact >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
-              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.1/compact-installer.sh
-            echo "85e74a53ae4a67b31fa4d854f3b6ffb4c29f7c53e3372c5008b6a4729a8b4a73  /tmp/compact-installer.sh" | sha256sum -c
+              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
+            echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # The workspace tracks the ledger-9 toolchain line: compactc
-          # 0.33.0-rc.2 is a PRERELEASE published on the toolchain's LF home
-          # (LFDT-Minokawa/compact), which the launcher's channel does not
-          # list. Download it directly and let the launcher adopt it. Part of
-          # the ledger-9 MATCHED SET (see docker-compose.yaml's image-tag
-          # comment). Bump it together with the npm stack.
-          RC_DIR="$HOME/.compact/versions/0.33.0-rc.2/x86_64-unknown-linux-musl"
-          if [ ! -x "$RC_DIR/compactc" ]; then
-            mkdir -p "$RC_DIR"
-            curl -fsSL --retry 4 -o /tmp/compactc-rc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.33.0-rc.2/compactc_v0.33.0-rc.2_x86_64-unknown-linux-musl.zip
-            echo "3055ab92bbc8d5bb0d6282b661b83761d2a0de2ee37e21cf7107e25aaf2a9aad  /tmp/compactc-rc.zip" | sha256sum -c
-            unzip -qo /tmp/compactc-rc.zip -d "$RC_DIR"
-            chmod +x "$RC_DIR"/*
+          # compactc 0.36.0 from the toolchain's LF home (LFDT-Minokawa/compact),
+          # fetched by exact URL and checksum, then adopted by the launcher.
+          # Part of the ledger-9 MATCHED SET (see docker-compose.yaml's
+          # image-tag comment). Bump it together with the npm stack.
+          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          if [ ! -x "$COMPACTC_DIR/compactc" ]; then
+            mkdir -p "$COMPACTC_DIR"
+            curl -fsSL --retry 4 -o /tmp/compactc.zip \
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
+            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+            unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
+            chmod +x "$COMPACTC_DIR"/*
           fi
           # `compact update <ver>` adopts an already-on-disk version without
           # downloading. If the launcher refuses (version not in its
           # channel), wire the default symlinks it would have created.
-          compact update 0.33.0-rc.2 || ln -sfn "$RC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
         run: |
-          # The zk-key cache must bust whenever the compiler BUILD changes,
-          # but `compact compile --version` drops the -rc suffix (rc.0 and
-          # rc.2 both print 0.33.0), so an rc bump would silently reuse the
-          # old rc's cached managed/ output against a newer runtime. Read the
-          # rc-qualified version from the default compiler's version directory
-          # (…/versions/<version>/<arch>/compactc) instead.
+          # The zk-key cache must bust on any compiler bump. The version directory
+          # name is the exact pin, whatever `compact compile --version` prints.
           target="$(readlink -f "$(command -v compactc)")"
           version="$(basename "$(dirname "$(dirname "$target")")")"
           case "$version" in [0-9]*) ;; *) version="$(compact compile --version)" ;; esac
@@ -160,24 +167,31 @@ jobs:
       - name: Compile (skip-zk, generates the managed types the deploy imports)
         run: yarn compile
       # Restore-only: ci.yml's integration job owns saving this cache (it
-      # generates BOTH contracts' keys, whereas this job generates only
-      # signet-contract's, so a save from here would poison the key). An older
+      # generates BOTH cached contracts' keys, whereas this job generates only
+      # signet-signer's, so a save from here would poison the key). An older
       # tag's .compact sources hash to a key nothing saved, so expect a miss
       # and the keygen below.
       - name: Restore prebuilt zk proving keys
+        if: ${{ inputs.contract == 'signet-signer' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            packages/signet-contract/src/managed
+            packages/signet-signer/src/managed
             packages/test-caller-contract/src/managed
-          key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact') }}
-      - name: Ensure signet-contract prover keys (the deploy transaction needs them)
+          key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact', '!packages/signet-responder/src/*.compact') }}
+      - name: Ensure signet-signer prover keys (the deploy transaction needs them)
+        if: ${{ inputs.contract == 'signet-signer' }}
         run: |
-          if ls packages/signet-contract/src/managed/keys/*.prover >/dev/null 2>&1; then
+          if ls packages/signet-signer/src/managed/keys/*.prover >/dev/null 2>&1; then
             echo "prover keys present (restored from the cache), skipping keygen"
           else
-            yarn compile:signet-contract:zk
+            yarn compile:signet-signer:zk
           fi
+      # No cargo cache, for the same reason as the toolchain. The lock check
+      # refuses a bundle whose hashes differ from the committed ones.
+      - name: Build signet-responder's zk bundle (the deploy transaction needs its keys)
+        if: ${{ inputs.contract == 'signet-responder' }}
+        run: yarn compile:signet-responder:zk
       # The proof server sees private witness data, so it runs locally on the
       # runner for every network, never as a remote host.
       - name: Start the local proof server
@@ -185,32 +199,36 @@ jobs:
       - name: Wait for the proof server
         run: |
           timeout 120 bash -c 'until curl -s -o /dev/null http://127.0.0.1:6300; do sleep 3; done'
-      - name: Deploy the signet contract
+      - name: Deploy ${{ inputs.contract }}
         id: deploy
         env:
+          CONTRACT: ${{ inputs.contract }}
           NETWORK_ID: ${{ inputs.network }}
           DEPLOYER_SEED: ${{ secrets.DEPLOYER_SEED }}
-          # Optional per-environment endpoint overrides. Every network has
-          # built-in defaults, and a blank var falls through to them.
+          # Per-environment endpoint overrides. A blank var falls through to
+          # the built-in endpoints, which need the Blockfrost project token on
+          # preprod and mainnet.
           MIDNIGHT_NODE_URL: ${{ vars.MIDNIGHT_NODE_URL }}
           MIDNIGHT_NODE_INDEXER_URL: ${{ vars.MIDNIGHT_NODE_INDEXER_URL }}
           MIDNIGHT_NODE_PROOF_SERVER_URL: http://127.0.0.1:6300
+          BLOCKFROST_PROJECT_ID: ${{ secrets.BLOCKFROST_PROJECT_ID }}
           # $GITHUB_REF_NAME is the dispatching branch, so carry the tag over.
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          yarn deploy:signet-contract 2>&1 | tee deploy.log
-          address="$(sed -n 's/^deployed signet-contract at //p' deploy.log | tail -n 1)"
+          yarn "deploy:$CONTRACT" 2>&1 | tee deploy.log
+          address="$(sed -n "s/^deployed $CONTRACT at //p" deploy.log | tail -n 1)"
           if [ -z "$address" ]; then
             echo "::error::the deploy printed no contract address"
             exit 1
           fi
           echo "contract-address=$address" >> "$GITHUB_OUTPUT"
           {
-            echo "### signet contract deployed"
+            echo "### $CONTRACT deployed"
             echo ""
             echo "| field | value |"
             echo "| --- | --- |"
+            echo "| contract | $CONTRACT |"
             echo "| network | $NETWORK_ID |"
             echo "| tag | $TAG |"
             echo "| address | \`$address\` |"
@@ -220,10 +238,10 @@ jobs:
         run: |
           mkdir -p deploy-logs
           docker compose logs --no-color proof-server > deploy-logs/proof-server.log 2>&1 || true
-          cp deploy.log deploy-logs/deploy.log 2>/dev/null || true
+          sed -E 's/(project_id=)[^&[:space:]"]+/\1REDACTED/g' deploy.log > deploy-logs/deploy.log 2>/dev/null || true
       - name: Upload deploy logs
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deploy-logs
           path: deploy-logs/
@@ -244,7 +262,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: lts/*
           # corepack owns yarn: the action's yarn-1 cache probe would die here
@@ -253,20 +271,22 @@ jobs:
         run: corepack enable
       - name: Install dependencies (frozen, from the committed yarn.lock)
         run: yarn install --immutable
-      # The script reads the network and address from argv and rewrites one
-      # string literal, so it needs no compiled contract output.
+      # The script reads the contract, network and address from argv and
+      # rewrites one string literal, so it needs no compiled contract output.
       - name: Record the address in @sig-net/midnight's constants
         env:
+          CONTRACT: ${{ inputs.contract }}
           NETWORK: ${{ inputs.network }}
           ADDRESS: ${{ needs.deploy.outputs.contract-address }}
         run: |
           set -euo pipefail
-          yarn record-contract-address:signet-midnight --network "$NETWORK" --address "$ADDRESS"
+          yarn record-contract-address:signet-midnight --contract "$CONTRACT" --network "$NETWORK" --address "$ADDRESS"
       # Known GitHub limitation: a PR opened with GITHUB_TOKEN does NOT
       # trigger this repo's own workflows. A reviewer close/reopens the PR (or
       # pushes to its branch) to run CI on it before merging.
       - name: Commit, push and open the PR
         env:
+          CONTRACT: ${{ inputs.contract }}
           NETWORK: ${{ inputs.network }}
           TAG: ${{ inputs.tag }}
           ADDRESS: ${{ needs.deploy.outputs.contract-address }}
@@ -275,15 +295,15 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          branch="deploy/record-$NETWORK-$TAG"
+          branch="deploy/record-$CONTRACT-$NETWORK-$TAG"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add packages/signet-midnight/src/constants.ts
-          git commit -m "record the $NETWORK signet contract address from $TAG"
+          git commit -m "record the $NETWORK $CONTRACT address from $TAG"
           git push "https://x-access-token:$GITHUB_TOKEN@github.com/$REPOSITORY.git" "$branch"
           body="$(cat <<EOF
-          Deployed the signet singleton to \`$NETWORK\` at \`$TAG\`.
+          Deployed \`$CONTRACT\` to \`$NETWORK\` at \`$TAG\`.
 
           Address: \`$ADDRESS\`
 
@@ -291,7 +311,7 @@ jobs:
           EOF
           )"
           url="$(gh pr create --base main --head "$branch" \
-            --title "record the $NETWORK signet contract address ($TAG)" \
+            --title "record the $NETWORK $CONTRACT address ($TAG)" \
             --body "$body")"
           {
             echo "### address-recording PR"

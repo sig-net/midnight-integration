@@ -8,10 +8,11 @@
 // The pipeline serves BOTH flow files: the base flow (whose request exists
 // to be SIGNED, never broadcast) and the real-EVM flow (which
 // broadcasts against the SignetEvmTarget contract on the local anvil). So on
-// top of the stack checks, wallet seeds and funding, MPC keys, signet compile/deploy,
-// fakenet hand-off and caller compile/deploy, it deploys the EVM target
-// (early: fast and midnight-free) and funds the caller's derived EVM sender
-// (last: the derivation needs the deployed caller's address).
+// top of the stack checks, wallet seeds and funding, MPC keys, signet and
+// responder compile/deploy, fakenet hand-off and caller compile/deploy, it
+// deploys the EVM target (early: fast and midnight-free) and funds the
+// caller's derived EVM sender (last: the derivation needs the deployed
+// caller's address).
 
 import { getMidnightNodeConfig, WalletRegistry } from "@sig-net/midnight-contract-deploy";
 import type { TestProject } from "vitest/node";
@@ -27,8 +28,10 @@ import {
 } from "./caller-steps.ts";
 import { deployEvmTargetStep, fundDerivedSenderStep } from "./evm-steps.ts";
 import {
-  compileSignetContract,
-  deploySignetContractStep,
+  compileSignetResponder,
+  compileSignetSigner,
+  deploySignetResponderStep,
+  deploySignetSignerStep,
   ensureMpcResponseKey,
   ensureMpcRootKey,
   ensureMpcSecp256k1Pubkey,
@@ -57,8 +60,12 @@ const STEPS: [
   ["setup: preflight root funding + fund the role wallets from root", ensureWalletsFunded],
   ["setup: check/derive MPC root key", ensureMpcRootKey],
   ["setup: check/derive MPC_SECP256K1_PUBKEY public key", ensureMpcSecp256k1Pubkey],
-  ["setup: compile signet-contract contract with proving keys", compileSignetContract],
-  ["setup: deploy signet-contract", deploySignetContractStep],
+  // Both compiles run before either deploy, so a compile failure never
+  // strands a deployed address the hand-off step has not persisted yet.
+  ["setup: compile signet-signer contract with proving keys", compileSignetSigner],
+  ["setup: compile signet-responder contract with its MinoCrab zk bundle", compileSignetResponder],
+  ["setup: deploy signet-signer", deploySignetSignerStep],
+  ["setup: deploy signet-responder", deploySignetResponderStep],
   ["setup: persist fakenet hand-off values to .env (append-only)", persistFakenetHandoffToDotEnv],
   ["setup: start the fakenet responder (docker compose)", startFakenetResponder],
   ["setup: compile caller contract with proving keys", compileCallerContract],
@@ -80,7 +87,7 @@ export async function setup(project: TestProject): Promise<void> {
   const env = buildBaseEnv();
   // One started facade per role wallet for the whole pipeline: the funding
   // step syncs each once, the deploy steps reuse them, and all stop here.
-  const wallets = new WalletRegistry(getMidnightNodeConfig(env));
+  const wallets = new WalletRegistry(getMidnightNodeConfig(env), env);
   try {
     for (const [index, [name, run]] of STEPS.entries()) {
       // Step-through mode pauses before each step after the first, exactly as

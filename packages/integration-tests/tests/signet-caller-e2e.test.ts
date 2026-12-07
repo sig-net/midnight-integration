@@ -1,9 +1,9 @@
 // The generic signet e2e flow: the minimal caller contract drives the
-// central signet contract end to end. It submits a signature request (with
+// central signet signer end to end. It submits a signature request (with
 // contract-fixed minimal calldata), watches the notification event land on
-// the singleton, polls the MPC's signature response and verifies it
-// against the caller's derived account, then verifies an ECDSA-signed
-// respond-bidirectional response in-circuit. The contracts are the ones the
+// the signet signer, polls the MPC's signature response on the responder and
+// verifies it against the caller's derived account, then verifies an
+// ECDSA-signed respond-bidirectional response in-circuit. The contracts are the ones the
 // caller globalSetup pipeline (src/setup/caller-global-setup.ts, wired by
 // vitest.config.ts) has already compiled/deployed. Tests in THIS file run in
 // source order and feed each other through module-scoped state, so the file
@@ -156,8 +156,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
         "",
         `  key: ${requireEnv("MPC_RESPONSE_KEY")}`,
         "",
-        "Derived from the MPC root key + THIS contract's address + the fixed",
-        '"midnight response key" path: the sender-scoped derivation the MPC uses.',
+        "THIS contract's attestation key, derived from the MPC root key +",
+        "THIS contract's address: the sender-scoped derivation the MPC uses.",
       ]);
     },
     15 * MINUTE,
@@ -229,16 +229,17 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
         "",
         `  request id: ${signatureRequestId}`,
         "",
-        "The response server (fakenet compose service, MIDNIGHT_SIGNET_CONTRACT_ADDRESS set)",
-        "polls the signet contract's notification events and should pick it up",
-        "on its next poll (resolving it from THIS caller's ledger) and sign the EVM tx.",
+        "The response server (fakenet compose service, MIDNIGHT_SIGNER_CONTRACT_ADDRESS and",
+        "MIDNIGHT_RESPONDER_CONTRACT_ADDRESS set) polls the signet signer's notification",
+        "events and should pick it up on its next poll (resolving it from THIS caller's",
+        "ledger), sign the EVM tx and post the signature to the responder.",
       ]);
     },
     15 * MINUTE,
   );
 
   it(
-    "golden notification: the caller's submit emitted a decodable notification event on the signet contract",
+    "golden notification: the caller's submit emitted a decodable notification event on the signet signer",
     async () => {
       // Pins the SignBidirectionalEvent notification payload layout against
       // a LIVE indexer, read exactly the way the MPC reads it: the signet
@@ -283,7 +284,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
       const expectedSigner = derivedSender();
       console.log(`expected signer (derived caller account): ${expectedSigner}`);
 
-      // Poll the signet contract's UNAUTHENTICATED response events for THIS
+      // Poll the signet responder's UNAUTHENTICATED response events for THIS
       // request's posts (each event carries the request id it answers, as
       // routing data). Every candidate is judged by whether its signature
       // recovers to the derived sender over the requested transaction's
@@ -300,7 +301,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
       }, 2 * MINUTE);
       try {
         while (!giveUp.signal.aborted) {
-          const { verified, verdicts } = await reader.getVerifiedSignatureRespondedEvent(
+          const { verified, verdicts } = await reader.getSignatureResponseVerdicts(
             signatureRequestId,
             expectedSigner,
           );
@@ -332,7 +333,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
       expect(signedTransaction.from).toBe(getAddress(expectedSigner));
 
       banner([
-        `MPC signed response for request ${signatureRequestId} found on the signet contract.`,
+        `MPC signed response for request ${signatureRequestId} found on the signet responder.`,
         "",
         `  signed tx hash: ${String(signedTransaction.hash)}`,
         `  recovered from: ${String(signedTransaction.from)}`,

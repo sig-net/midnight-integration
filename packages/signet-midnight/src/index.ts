@@ -20,15 +20,15 @@ export * from "./constants.ts";
 // Selective: deriveMidnightResponseSecretKey takes the MPC root secret, so
 // it is exported through ./testing with the other secret-taking helpers.
 export {
-  deriveEpsilon,
+  deriveAttestationEpsilon,
+  deriveBidirectionalEpsilon,
   deriveEvmAddress,
   deriveMidnightRequestSigningKey,
   deriveMidnightResponseKey,
   deriveSignBidirectionalEventSignerEvmAddress,
   deriveSignBidirectionalEventSigningKey,
-  EPSILON_DERIVATION_PREFIX,
+  KeyPurpose,
   MIDNIGHT_CAIP2_ID,
-  MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
   type SignBidirectionalEventKeySelector,
 } from "./epsilon-derivation.ts";
 export * from "./mpc-output-cache.ts";
@@ -72,6 +72,7 @@ export {
   toSignBidirectionalEventIndex,
   TxParamType,
 } from "./signet-requests.ts";
+export * from "./url-redaction.ts";
 // Explicit list: ecdsa-attestation.ts also backs the ./testing entry point
 // (the attestation-minting helpers that take a secret key live THERE), and
 // its record decoder (mpcSignatureToEcdsaSignature) and noble-point parser

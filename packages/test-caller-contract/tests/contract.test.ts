@@ -1,8 +1,12 @@
 // Simulator-level unit tests: the contract runs entirely in-process via
 // @midnight-ntwrk/compact-runtime (no ledger, no network, no proving).
+// Requires `yarn compile:signet-signer:zk` first: the cross-contract call
+// matches the signet signer's verifier keys.
 
 import {
   type CircuitContext,
+  ContractOperation,
+  type ContractState,
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
@@ -45,12 +49,13 @@ import {
   pureCircuits as callerCircuits,
   witnesses,
 } from "../src/index.ts";
-// The signet contract (callee) module: the same one the caller's generated
+// The signet signer (callee) module: the same one the caller's generated
 // code cross-contract-calls. submitSignatureRequest ends in a call to its
-// signBidirectional, so the simulator needs its state (see
-// signetStateProvider) to execute that path.
+// signBidirectional, so the simulator needs its module and deployed state
+// (see signetCrossContract) to execute that path.
 import * as SignetSigner from "../src/managed/SignetSigner/contract/index.js";
 import { createCallerPrivateState } from "../src/witnesses.ts";
+import { readVerifierKeys } from "./verifier-keys.ts";
 
 /**
  * The single request id in a freshly-submitted caller's index. The `size`
@@ -131,26 +136,48 @@ const MPC_RESPONSE_KEY = secp256k1PublicKeyOf(MPC_RESPONSE_SECRET);
 // witness from private state).
 const DEPLOYER_SECRET = bytes(32, 0xd0);
 
-// The signet contract (callee) the caller seals + cross-contract-calls. A
+// The signet signer (callee) the caller seals + cross-contract-calls. A
 // valid sample contract address so the runtime's address checks pass.
 const SIGNET_ADDRESS = sampleContractAddress();
-const SIGNET_CONTRACT_REF = {
+const SIGNET_SIGNER_REF = {
   bytes: Uint8Array.from(Buffer.from(SIGNET_ADDRESS, "hex")),
 };
 const BLOCK_HASH = "0".repeat(64);
 
+const SIGNET_VERIFIER_KEYS = readVerifierKeys(
+  SignetSigner.circuitSignatures,
+  new URL("../src/managed/SignetSigner/keys/", import.meta.url),
+  "yarn compile:signet-signer:zk",
+);
+
 /**
- * A ContractStateProvider serving the signet contract's initial state to the
- * simulator's cross-contract call: how submitSignatureRequest reaches
- * signBidirectional in-process (no node/indexer). Returns the state for
- * any address: the caller only calls the single sealed signet contract.
+ * The signet signer's deployed state as a cross-contract callee: its
+ * initial state carrying the real verifier keys, which the runtime matches
+ * against the callee module's `expectedVk`.
+ *
+ * @returns The signet signer's state with every operation's verifier key set.
  */
-const signetStateProvider = async () => {
+async function deployedSignetState(): Promise<ContractState> {
   const signet = new SignetSigner.Contract({});
   const { currentContractState } = await signet.initialState(
     createConstructorContext(undefined, CPK),
   );
-  return { getContractState: () => Promise.resolve(currentContractState) };
+  for (const [circuitId, verifierKey] of SIGNET_VERIFIER_KEYS) {
+    const operation = new ContractOperation();
+    operation.verifierKey = verifierKey;
+    currentContractState.setOperation(circuitId, operation);
+  }
+  return currentContractState;
+}
+
+/**
+ * How the simulator reaches the signet signer from submitSignatureRequest
+ * in-process (no node/indexer). Every address resolves to the signet
+ * contract: the caller only calls the single sealed signet signer.
+ */
+const signetCrossContract = {
+  stateProvider: { getContractState: deployedSignetState },
+  moduleProvider: { resolve: () => () => Promise.resolve(SignetSigner) },
 };
 
 // The simulated caller's own contract address: kernel.self() inside the
@@ -179,7 +206,7 @@ const EXPECTED_SCHEMA_BOOL_UINT = asciiPadded(
 
 // The caller-supplied circuit args of a valid submit.
 const EVM_NONCE = 7n;
-const KEY_VERSION = 1n;
+const KEY_VERSION = 2n;
 
 // Real-EVM submit fixtures: a target contract address (any 20 bytes at the
 // simulator level) and one big-endian ABI word argument (uint256 6).
@@ -209,20 +236,17 @@ const deployUninitialised = async (witnessSecret: Uint8Array = DEPLOYER_SECRET) 
   const { currentContractState, currentPrivateState } = await contract.initialState(
     createConstructorContext<CallerPrivateState>(createCallerPrivateState(witnessSecret), CPK),
     callerCircuits.deployerCommitment(DEPLOYER_SECRET),
-    SIGNET_CONTRACT_REF,
+    SIGNET_SIGNER_REF,
   );
-  const ctx = createCircuitContext(
-    "submitSignatureRequest",
-    CALLER_ADDRESS,
-    CPK,
-    currentContractState,
-    currentPrivateState,
-    await signetStateProvider(),
-    undefined,
-    undefined,
-    undefined,
-    BLOCK_HASH,
-  );
+  const ctx = createCircuitContext({
+    circuitId: "submitSignatureRequest",
+    contractAddress: CALLER_ADDRESS,
+    coinPublicKeyOrZswapState: CPK,
+    contractState: currentContractState,
+    privateState: currentPrivateState,
+    parentBlockHash: BLOCK_HASH,
+    crossContract: signetCrossContract,
+  });
   return { contract, ctx };
 };
 
@@ -273,6 +297,14 @@ describe("initialise", () => {
     const { contract, ctx } = await deployUninitialised(bytes(32, 0xba));
     await expect(contract.circuits.initialise(ctx, MPC_RESPONSE_KEY)).rejects.toThrow(
       /Not the deployer/,
+    );
+  });
+
+  it("refuses the identity point, the ledger field's default", async () => {
+    const { contract, ctx } = await deployUninitialised();
+    const identityPoint = ledger(ctx.callContext.currentQueryContext.state).mpcResponseKey;
+    await expect(contract.circuits.initialise(ctx, identityPoint)).rejects.toThrow(
+      /Response key must not be the identity point/,
     );
   });
 });
@@ -331,7 +363,7 @@ describe("submitSignatureRequest round-trip", () => {
 
     const [idHex, record] = onlyRequestEntry(typedIndex);
 
-    // The cross-contract call's observable effect: the signet contract
+    // The cross-contract call's observable effect: the signet signer
     // emitted the notification event, its payload declaring the stored
     // request's id and naming THIS caller and the field-3 request map
     // (decoded through the shared library's decoders, the same read the
@@ -401,11 +433,16 @@ describe("submitSignatureRequest round-trip", () => {
     ).rejects.toThrow(/Request already exists/);
   });
 
-  it("rejects the legacy key version 0", async () => {
+  it.each([
+    { name: "the legacy key version 0", rejected: 0n },
+    { name: "key version 1, at which the MPC serves no bidirectional request", rejected: 1n },
+    { name: "key version 3, beyond the latest the MPC supports", rejected: 3n },
+    { name: "the widest key version 255", rejected: 255n },
+  ])("rejects $name", async ({ rejected }) => {
     const { contract, ctx } = await deployContract();
-    await expect(contract.circuits.submitSignatureRequest(ctx, EVM_NONCE, 0n)).rejects.toThrow(
-      /keyVersion must be >= 1/,
-    );
+    await expect(
+      contract.circuits.submitSignatureRequest(ctx, EVM_NONCE, rejected),
+    ).rejects.toThrow(/keyVersion must be 2/);
   });
 });
 
@@ -705,15 +742,13 @@ describe("verifyResponse", () => {
     },
   );
 
-  it("decodes any non-0x01 byte as false, per the circuit's Boolean rule", async () => {
+  it("rejects a non-canonical Boolean byte in the compiled deserialize", async () => {
     const { contract, ctx, requestId } = await requestSubmitted();
-    // Pins the compiled deserialize divergence: bytes 0x02..0xff are not
-    // rejected, they decode to false and hit the same failure assert. Raw
-    // on purpose: a Borsh bool encoder never produces this byte.
+    // Raw on purpose: a Borsh bool encoder never produces this byte.
     const nonCanonical = Uint8Array.from([2]);
     const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, nonCanonical);
     await expect(contract.circuits.verifyResponse(ctx, event, nonCanonical)).rejects.toThrow(
-      /Foreign call reported failure/,
+      /2 is greater than 1/,
     );
   });
 
