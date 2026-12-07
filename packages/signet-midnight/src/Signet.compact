@@ -176,7 +176,7 @@ module Signet {
     params: Bytes<64>,
     outputDeserializationSchema: Bytes<LenOutputDeserialization>,
   ): SignBidirectionalEventV1<TxParams, LenOutputDeserialization, 0> {
-    // The MPC serves bidirectional requests at key version 2 only, and drops a request naming any other.
+    // Bidirectional requests are key version 2 only: this circuit refuses any other.
     assert(keyVersion == 2, "keyVersion must be 2");
     assert(signatureDest == MPCDestination.unused, "signatureDest must be unused");
     assert(params == default<Bytes<64>>, "params must be zero");
