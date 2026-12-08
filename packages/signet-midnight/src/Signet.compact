@@ -678,6 +678,8 @@ module Signet {
     return calculateRequestIdV1(preimage);
   }
 
+  // ---- Tron TriggerSmartContract Transaction Parameters ----------------------------------------------
+
   export pure circuit tronCaip2Id(): Bytes<64> {
     return pad(64, "tron:728126428");
   }
