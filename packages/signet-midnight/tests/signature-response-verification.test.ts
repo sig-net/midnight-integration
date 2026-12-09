@@ -10,7 +10,7 @@ import {
   buildTronRawTransaction,
   bytesToHex,
   calculateRequestId,
-  deriveEpsilon,
+  deriveBidirectionalEpsilon,
   deriveSignBidirectionalEventSignerEvmAddress,
   deriveSignBidirectionalEventSignerTronAddress,
   evmAddressAbiWord,
@@ -260,7 +260,10 @@ const MPC_ROOT_PUBLIC_KEY = new SigningKey(`0x${"11".repeat(32)}`).publicKey;
 const MPC_CHILD_KEY = new SigningKey(
   `0x${(
     (MPC_ROOT_SECRET +
-      deriveEpsilon(bytesToHex(TRON_REQUEST.sender.bytes), bytesToHex(TRON_REQUEST.path))) %
+      deriveBidirectionalEpsilon(
+        bytesToHex(TRON_REQUEST.sender.bytes),
+        bytesToHex(TRON_REQUEST.path),
+      )) %
     SECP256K1_ORDER
   )
     .toString(16)

@@ -766,7 +766,7 @@ describe("Tron circuits (circuit/TS lockstep)", () => {
   });
 
   const TRON_RECORD: SignBidirectionalEvent<TronTriggerSmartContractTxParams> = {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: { bytes: bytes(32, 0xab) },
     path: asciiPadded("tron-probe", 32),
     algo: MPCSignatureAlgorithm.ecdsa,
@@ -825,7 +825,7 @@ describe("Tron circuits (circuit/TS lockstep)", () => {
   it("pins the probe contract's request id", () => {
     expect(
       bytesToHex(pureCircuits.calculateTronTriggerSmartContractRequestIdV1_1_0(TRON_RECORD)),
-    ).toBe("72570ce67a36d0af75f0adbf566145c55abd9dfb256fa7d174bd4ba5bf917600");
+    ).toBe("42451e185bc187f8b2682bdde3d28f636b2311bf389ae0b068bcc302b4991d00");
   });
 
   it("the output schema is not part of the request id", () => {

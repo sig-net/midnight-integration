@@ -246,7 +246,7 @@ describe(`Tron golden vectors (sig-net/mpc ${FIXTURE.mpcCommit})`, () => {
     expect(descriptor.toValue(decoded).map(bytesToHex)).toEqual(FIXTURE.compiledCell.atoms);
     expect(bytesToHex(calculateRequestId(decoded))).toBe(FIXTURE.compiledCell.requestId);
     expect(FIXTURE.compiledCell.requestId).toBe(
-      "3955fd826eb0e9562e2aa4c47be463dc46492aaa8b32f0419edd30bd95942300",
+      "e7f5471da7395ba8b980f842b2beeef8703d4ba6bb874bb0000248c586112d00",
     );
   });
 

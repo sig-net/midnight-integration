@@ -23,7 +23,7 @@ import {
   calculateRequestId,
   type DecodedSignetEvent,
   decodeSignetEvent,
-  deriveEpsilon,
+  deriveBidirectionalEpsilon,
   evmAddressAbiWord,
   findVerifiedRespondBidirectionalEvent,
   MPCDestination,
@@ -912,7 +912,10 @@ describe("Tron requests", () => {
   const MPC_CHILD_KEY = new SigningKey(
     `0x${(
       (BigInt(MPC_KEY.privateKey) +
-        deriveEpsilon(bytesToHex(TRON_REQUEST.sender.bytes), bytesToHex(TRON_REQUEST.path))) %
+        deriveBidirectionalEpsilon(
+          bytesToHex(TRON_REQUEST.sender.bytes),
+          bytesToHex(TRON_REQUEST.path),
+        )) %
       SECP256K1_ORDER
     )
       .toString(16)
