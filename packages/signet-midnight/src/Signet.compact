@@ -47,7 +47,8 @@
 //    associated with their request by RequestId. Clients validate the signature is correct by checking with
 //    the requested signing key. Then it broadcasts the signed txn to the target chain.
 // 4. MPC observes the txn's outcome in a final block on the target chain (executed, failed,
-//    or unviable when another request's transaction took its nonce) and posts a
+//    or unviable when another request's transaction took its nonce or a Tron request's
+//    expiration window closed without its transaction landing) and posts a
 //    RespondBidirectionalEvent attestation through the Signet responder, which emits it as a
 //    contract event beside the request id.
 //    The client polls its request's posts and takes the first one that verifies over the request id,
@@ -381,7 +382,7 @@ module Signet {
   export enum OutputKind {
     executed, // finalised and succeeded: the attested output is the decoded return data, Borsh-serialised by the MPC (empty when the call returns nothing)
     failed,   // finalised and reverted: the attested output is empty (Bytes<0>)
-    unviable, // a finalised transaction of another request from the same account took the nonce: the attested output is empty (Bytes<0>)
+    unviable, // a finalised transaction of another request from the same account took the nonce, or a Tron request's expiration window closed without its transaction landing: the attested output is empty (Bytes<0>)
   }
 
   // The 32-byte hash of a serialised execution output that the attestation
@@ -749,17 +750,17 @@ module Signet {
   }
 
   // ---- Tron admission checks -------------------------------------------------------------------------
-  // The MPC drops a Tron request it cannot encode, and a dropped request is never answered: no
-  // signature and no attestation, so nothing can settle it. A client contract runs these checks so
-  // that such a request is refused on Midnight instead.
+  // A client contract runs these checks to refuse a Tron request on Midnight, before the MPC sees it.
 
   // The largest value of Tron's int64 wire fields (timestamp, expiration, fee_limit, call_value).
   export pure circuit tronInt64Max(): Uint<64> {
     return 9223372036854775807;
   }
 
-  // Asserts every numeric field fits its int64 wire field, which the MPC needs to encode the
-  // transaction, and that the transaction expires after its own timestamp.
+  // Asserts every numeric field fits its int64 wire field, the MPC encoder's bound: the MPC drops a
+  // request that breaks one, and a dropped request is never answered, so nothing can settle it.
+  // Also asserts the transaction expires after its own timestamp, a rule of this module alone: the
+  // MPC signs such a request.
   export pure circuit assertTronTriggerSmartContractTxParamsV1<#maxCalldataWords>(
     txParams: TronTriggerSmartContractTxParams<maxCalldataWords>
   ): [] {
