@@ -86,6 +86,7 @@ export {
 export * from "./tron-node-api.ts";
 export * from "./tron-transactions.ts";
 export * from "./url-redaction.ts";
+export * from "./url-trailing-slashes.ts";
 // Explicit list: ecdsa-attestation.ts also backs the ./testing entry point
 // (the attestation-minting helpers that take a secret key live THERE), and
 // its record decoder (mpcSignatureToEcdsaSignature) and noble-point parser

@@ -6,9 +6,10 @@
 import type { JsonValue } from "./abi-serde.ts";
 import { bytesToHex, hexToBytes } from "./byte-codecs.ts";
 import { redactUrlToOrigin } from "./url-redaction.ts";
+import { trimTrailingSlashes } from "./url-trailing-slashes.ts";
 
 async function tronNodePost(rpcUrl: string, path: string, body: object): Promise<string> {
-  const url = `${rpcUrl.replace(/\/+$/, "")}${path}`;
+  const url = `${trimTrailingSlashes(rpcUrl)}${path}`;
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
