@@ -107,7 +107,7 @@ export const MPCDestination = {
  * schemas and the reserved MPC parameters stay out.
  */
 export interface RequestIdPreimage {
-  /** MPC signing key version (1). */
+  /** MPC signing key version (2). */
   keyVersion: bigint;
   /** Address of the client contract that stores this event (`kernel.self()`). */
   sender: ContractAddress;
@@ -133,7 +133,7 @@ export interface RequestIdPreimage {
  * contract-declared byte widths in their array lengths.
  */
 export interface SignBidirectionalEvent<TxParams = EvmType2TxParams> {
-  /** MPC signing key version (1). */
+  /** MPC signing key version (2). */
   keyVersion: bigint;
   /** Address of the client contract that stores this event (`kernel.self()`). */
   sender: ContractAddress;

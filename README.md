@@ -184,7 +184,7 @@ The key the MPC signs remote execution attestations with when posting them back 
 
 The same derivation, but with the path fixed to the literal `"midnight response key"`, giving each contract one well-known response key. This fixed path is a protocol string that enters the derivation verbatim (no hex rendering, unlike a request's 32 path bytes). A contract pins its own response key in its ledger after deploy and verifies every response against it in-circuit (step 5 of the flow above).
 
-> **keyVersion** is the version of the MPC's signing keys: a new version can change the MPC root key, the format of the derivation, or both. The only accepted value is `1` (`SIGNET_DEFAULT_KEY_VERSION` in `@sig-net/midnight`), the latest version the MPC supports: `constructSignBidirectionalEventV1` asserts it, as the MPC drops a request naming any other version.
+> **keyVersion** is the version of the MPC's signing keys: a new version can change the MPC root key, the format of the derivation, or both. The only accepted value is `2` (`SIGNET_DEFAULT_KEY_VERSION` in `@sig-net/midnight`), the latest version the MPC supports: `constructSignBidirectionalEventV1` asserts it, as the MPC drops a request naming any other version.
 >
 > **caip2ChainId** is the [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) id the MPC assigns to requests originating from Midnight contracts. It is the fixed literal `midnight:mainnet` (`MIDNIGHT_CAIP2_ID` in `@sig-net/midnight`) on every Midnight network, so a contract derives the same keys wherever it is deployed. The request record's `executionDest` field is a different value: the MPC's routing key for the TARGET chain (see [EVM Type 2 Transactions and ABI Calldata Words](#evm-type-2-transactions-and-abi-calldata-words)).
 
@@ -892,7 +892,7 @@ These versions move together. Bumping one alone produces a stack that compiles b
 
 | Component | Version | Pinned in |
 | ------- | ------ | ------ |
-| `@sig-net/*` npm packages | 0.27.0-rc.8 | [`packages/*/package.json`](packages) |
+| `@sig-net/*` npm packages | 0.27.0-rc.9 | [`packages/*/package.json`](packages) |
 | fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.44.0` | [`docker-compose.yaml`](docker-compose.yaml) |
 | Compact compiler | 0.36.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
 | Midnight node | 2.1.101 | [`docker-compose.yaml`](docker-compose.yaml) |

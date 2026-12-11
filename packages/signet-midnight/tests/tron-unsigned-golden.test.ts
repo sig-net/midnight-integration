@@ -49,7 +49,7 @@ interface UnsignedGoldenFixture {
 }
 
 const FIXTURE = JSON.parse(
-  readFileSync(new URL("./fixtures/tron-unsigned-mpc-3d586f3.json", import.meta.url), "utf8"),
+  readFileSync(new URL("./fixtures/tron-unsigned-mpc-9d0f1b4.json", import.meta.url), "utf8"),
 ) as UnsignedGoldenFixture;
 
 const CASES = FIXTURE.transactions.map(({ name, record, requestId, owner, raw, txid }) => ({

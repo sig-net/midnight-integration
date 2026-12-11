@@ -48,9 +48,9 @@ export circuit respond(
 // The payload leads with the request id the post answers. The id is
 // unauthenticated routing data, and the post is emitted unverified: callers
 // read their request's posts by id and verify each candidate themselves
-// against their MPC response key (derived from the caller contract's address
-// + the fixed path "midnight response key", see
-// verifyRespondBidirectionalEventV1 in Signet.compact).
+// against their MPC response key (the caller contract's attestation key,
+// derived from its address, see verifyRespondBidirectionalEventV1 in
+// Signet.compact).
 export circuit respondBidirectional(
     respondBidirectionalEvent: RespondBidirectionalEventV1
 ): [] {

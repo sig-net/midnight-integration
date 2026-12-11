@@ -20,7 +20,7 @@ const bytes = (length: number, fill: number) => new Uint8Array(length).fill(fill
 /** Known-good request record: the base every test uses. NEVER mutate. */
 const SAMPLE_REQUEST: SignBidirectionalEvent = {
   sender: { bytes: bytes(32, 0x01) },
-  keyVersion: 1n,
+  keyVersion: 2n,
   path: bytes(32, 0x03),
   algo: MPCSignatureAlgorithm.ecdsa,
   signatureDest: MPCDestination.unused,
@@ -58,7 +58,7 @@ describe("calculateRequestId", () => {
   it("changes when a preimage field of the record changes", () => {
     const changed: SignBidirectionalEvent = {
       ...SAMPLE_REQUEST,
-      keyVersion: 2n,
+      keyVersion: 3n,
     };
     expect(calculateRequestId(changed)).not.toEqual(calculateRequestId(SAMPLE_REQUEST));
   });
