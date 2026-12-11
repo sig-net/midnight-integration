@@ -21,15 +21,15 @@ export * from "./constants.ts";
 // Selective: deriveMidnightResponseSecretKey takes the MPC root secret, so
 // it is exported through ./testing with the other secret-taking helpers.
 export {
-  deriveEpsilon,
+  deriveAttestationEpsilon,
+  deriveBidirectionalEpsilon,
   deriveEvmAddress,
   deriveMidnightRequestSigningKey,
   deriveMidnightResponseKey,
   deriveSignBidirectionalEventSignerEvmAddress,
   deriveSignBidirectionalEventSigningKey,
-  EPSILON_DERIVATION_PREFIX,
+  KeyPurpose,
   MIDNIGHT_CAIP2_ID,
-  MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
   type SignBidirectionalEventKeySelector,
 } from "./epsilon-derivation.ts";
 export * from "./mpc-output-cache.ts";

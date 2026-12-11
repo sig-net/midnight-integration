@@ -70,7 +70,7 @@ running or re-deploying the e2e stack. It covers what the test pipeline docs
 redeploys after a circuit change, the fakenet MPC responder hand-off, the
 proof-server OOM playbook, and pacing (zk keygen runs ~10 minutes —
 background the run). It is packaged as a Claude Code skill (`/e2e`), but it
-is plain markdown written for ANY agent or human to follow.
+is plain markdown written for ANY agent to follow.
 
 # NEVER BREAK rules
 
@@ -236,6 +236,33 @@ exception for that specific case.
 - **The websocket response path is dead. NEVER reintroduce it.** All signature
   responses flow through the signet responder and are polled. No ws
   subscription, not even "temporarily as a fallback".
+- **Humans read the READMEs, agents read this file. A fact goes where its reader
+  looks.** What a person needs (how the protocol works, how to integrate, what a
+  value means and why) is written in a README, in full. What an agent needs to
+  work here (a rule, a prohibition, the reason a constant has its value) is
+  written in this file. There is no third place: no `DECISIONS.md`, no other
+  record of decisions. Human-facing text (a README, a code comment, a PR
+  description) NEVER sends its reader to an agent file (`AGENTS.md`,
+  `CLAUDE.md`, `.claude/skills/**`): it holds what that reader needs itself.
+  Before adding a fact, name its reader, then put it in that reader's file.
+- **Bidirectional requests are key version 2 only. NEVER reintroduce key version
+  1 or a reserved response key path.** `constructSignBidirectionalEventV1` in
+  `packages/signet-midnight/src/Signet.compact` asserts `keyVersion == 2`, and
+  `SIGNET_DEFAULT_KEY_VERSION` is `2n`. Key version 2 is the first whose
+  derivation path names the key's purpose
+  (`sig.network derivation:2:{purpose}:...`), so a contract's request signing
+  keys (`bidirectional`) and its response key (`attestation`) are disjoint keys
+  of one root. The response key takes no path, so every 32 bytes are an ordinary
+  request path and the circuit refuses none. `keyVersion` stays an argument of
+  the circuit and a field of the request record, hashed into the request id, so
+  a later key version needs no change to the record's layout.
+- **`SYNC_BATCH_SIZE` is 1000 by measurement. Change it only with a new
+  measurement.** The constant in
+  `packages/signet-contract-deploy/src/plumbing/wallet.ts` sets how many indexer
+  events the shielded and DUST wallets apply per batch. The wallet SDK defaults
+  to 10, where per-batch overhead dominates a sync. A full DUST sync measured
+  209 s at a batch of 10, 80 s at 100 and 72 s at 1000, where one core is
+  saturated, so a larger batch buys nothing further.
 - **ALWAYS type.** Every function parameter, return value, variable, and prop must
   have a precise type. Never use `unknown` (and never `any`) as a substitute for
   finding the real type — dig for it in the SDK's type definitions

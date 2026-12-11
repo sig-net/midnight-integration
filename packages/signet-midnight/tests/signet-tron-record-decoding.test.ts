@@ -20,7 +20,7 @@ import { requestIdType } from "../src/signet-requests.ts";
 const bytes = (length: number, fill: number) => new Uint8Array(length).fill(fill);
 
 const TRON_REQUEST: SignBidirectionalEvent<TronTriggerSmartContractTxParams> = {
-  keyVersion: 1n,
+  keyVersion: 2n,
   sender: { bytes: bytes(32, 0x01) },
   path: bytes(32, 0x03),
   algo: MPCSignatureAlgorithm.ecdsa,

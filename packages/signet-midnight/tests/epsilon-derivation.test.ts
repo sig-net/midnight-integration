@@ -1,9 +1,6 @@
-// Unit tests for the v2.0.0 epsilon EVM-address derivation, the only scheme the
-// MPC answers. Golden vectors were generated from an independent construction of
-// `caip2_derivation_path` (MPC signet-crypto/src/kdf.rs): the colon-separated
-// string built by hand with the fixed `midnight:mainnet` chain id, keccak'd,
-// then root + epsilon*G with noble. Sharing no code with the implementation is
-// the point: these must not be regenerated from it.
+// Unit tests for key derivation by purpose, pinned to vectors the MPC computed
+// with its own `derive_epsilon` (sig-net/mpc signet-crypto/src/kdf.rs): never
+// regenerate an expected value from the implementation under test.
 
 import { computeAddress, encodeBase58 } from "ethers";
 import { describe, expect, it } from "vitest";
@@ -11,288 +8,270 @@ import { describe, expect, it } from "vitest";
 import {
   asciiPadded,
   bytesToHex,
-  deriveEpsilon,
+  deriveAttestationEpsilon,
+  deriveBidirectionalEpsilon,
   deriveEvmAddress,
   deriveMidnightRequestSigningKey,
   deriveMidnightResponseKey,
   deriveSignBidirectionalEventSignerEvmAddress,
   deriveSignBidirectionalEventSigningKey,
-  EPSILON_DERIVATION_PREFIX,
   formatSecp256k1PublicKey,
   hexToBytes,
+  KeyPurpose,
   MIDNIGHT_CAIP2_ID,
-  MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
   parseSecp256k1PublicKey,
 } from "../src/index.ts";
 import { deriveMidnightResponseSecretKey, secp256k1PublicKeyOf } from "../src/testing.ts";
 
-// The compressed secp256k1 public key of the fixed MPC root key 9e3b…9e0f
-// from the golden-vector run (also asserted in mpc-keys.test.ts).
-const MPC_PUBKEY = "0x0281e037488c6e708c5a28c8bc2e43b7a704f3a869bd129fb6511bcc58e98db243";
-const CONTRACT_ADDRESS = "0200e5e9a4f3d1b2c6a7889900aabbccddeeff00112233445566778899aabbccdd";
-const COMMITMENT_HEX = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+// Key version 2 Midnight vectors, computed by a probe calling `derive_epsilon` at sig-net/mpc commit b8a1744e.
+const MPC_ROOT_SECRET = hexToBytes(
+  "1111111111111111111111111111111111111111111111111111111111111111",
+);
+const MPC_ROOT_PUBKEY =
+  "044f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa385b6b1b8ead809ca67454d9683fcf2ba03456d6fe2c4abe2b07f0fbdbb2f1c1";
+const SENDER = "abf32e141d471192a834779b0a8960aa05a7f94534564f477420eef80f588c48";
+const ZERO_SENDER = "0000000000000000000000000000000000000000000000000000000000000000";
+const VAULT_PADDED_HEX = "7661756c74000000000000000000000000000000000000000000000000000000";
+const COMMITMENT_HEX = "5f1d2c3b4a59687766554433221100ffeeddccbbaa99887766554433221100aa";
 
-interface Case {
-  name: string;
+interface BidirectionalVector {
+  requester: string;
   path: string;
-  expected: string;
+  epsilon: string;
+  childPublicKey: string;
 }
 
-const CASES: Case[] = [
+const BIDIRECTIONAL_VECTORS: BidirectionalVector[] = [
   {
-    name: "vault path",
-    path: "vault",
-    expected: "0x3d4C6Ebe9016168397F6E15De5fd2412e2FB222C",
+    requester: SENDER,
+    path: VAULT_PADDED_HEX,
+    epsilon: "7d5dc2161ff74b7d87d9f00a4af216fd67815b374122e65e2f5aad4441188278",
+    childPublicKey:
+      "04de1ef3cab229477a6d6fb92612e48c3980fadb378445b2289e0fdaf6b6aa05b7768fbc6479245c9cb156a832eae7140fb5cf45efce90376e8e3143b3fa304d3a",
   },
   {
-    name: "user commitment-hex path",
+    requester: SENDER,
+    path: "vault",
+    epsilon: "e9d4113cb4649b579472cec4d18b715a9fa086e805f374b53576704352faa765",
+    childPublicKey:
+      "04ac8c8b4e88582d4b0cbf06d273c00907dbc3c48663c1caf68ecaca67132cf1f562e6eb93a945e44d7de1d9cb41b50dde7a3542a56d98971d5d44622cfd889856",
+  },
+  {
+    requester: SENDER,
+    path: "",
+    epsilon: "b2bdb964b5e6d86108addbcfca430ec0248e78b7c2fe27ead83550f4ce5d9f43",
+    childPublicKey:
+      "0407d413a170cdd988aa5fc82ccb6710393232e182714cbece80f004e3a651f0a24c504854f76efbf7a67d0a9d30b043374b1c3121b02a415a9e6af017e05df891",
+  },
+  {
+    requester: SENDER,
     path: COMMITMENT_HEX,
-    expected: "0x286BC9Fb1CfBaC876471ee2aF17976b4336Adb65",
+    epsilon: "1309defa6d77d434c2e29380c85788b621f1505dddcdb81c3ec2eee6a52b9b92",
+    childPublicKey:
+      "040c571b89b52843caf3e1b20617bc365eff2c679d7c56d128f1469510a1caddbfd6bfe30677258602eb926eb17da134f3dda2890ab2895e7f844cb8eaa21b561c",
+  },
+  {
+    requester: ZERO_SENDER,
+    path: "vault",
+    epsilon: "103e96d06c156a40408fcf98292da48275e93e4c110a15c8d2590ced44bf45f7",
+    childPublicKey:
+      "04ef11ee2a4152a5fc6606b295463f6fb16ade39701854e8f43db452275590b307b1af7516a9ad024cb6b764cd2736fd8ec26868de3d4b68930a7d377d01cbb4d6",
+  },
+  {
+    requester: ZERO_SENDER,
+    path: "",
+    epsilon: "102ae018e8025a660027d227780079984b12b7bca2480263ed21bbe82adee755",
+    childPublicKey:
+      "04ded1c42164239072bc192b78c78dfa82c494c663d0b8f3e9458d1e938d723f760b9f4b835c72bf736e8f553cf1256da328dc076abef949be95fff33649b0068a",
+  },
+  {
+    requester: ZERO_SENDER,
+    path: COMMITMENT_HEX,
+    epsilon: "f5c5ce78f173cab9c60bb43925e3ad9de3a0aea758ff7a99e171ca101a613793",
+    childPublicKey:
+      "0485ff14e8374b2a80f495fd146f3aa182a8c33bb0a12f87cf6449af6bf520bf35626d50ff75308ef2c370b84309c4670318d13ddec0fe1901d19f521267b60132",
   },
 ];
 
-describe("deriveEvmAddress", () => {
-  it.each(CASES)("$name", ({ path, expected }) => {
-    expect(deriveEvmAddress(MPC_PUBKEY, CONTRACT_ADDRESS, path)).toBe(expected);
+interface AttestationVector {
+  requester: string;
+  epsilon: string;
+  childPublicKey: string;
+}
+
+const ATTESTATION_VECTORS: AttestationVector[] = [
+  {
+    requester: SENDER,
+    epsilon: "79249ce3201ef763acc9ea7cbef943e59ea4fb72dbea6f95e5888e76fd044e2a",
+    childPublicKey:
+      "04a54b896fdab847390fa4fa6f30cd1a55d3913e60fa7e904e85efc21296e150c87d586a3697da37a18ff8a0b0acd793eb852d48f5d0faa5d2c9842f8365e6cfd1",
+  },
+  {
+    requester: ZERO_SENDER,
+    epsilon: "a88901db2e47c6935bf074efecef0e19d96e6a8d181a94cc4503fd2e7b405436",
+    childPublicKey:
+      "042a2d9b4f8964db107ebfb27298ff82fe35bf38a7b400da0d51e5e3202d257a6f8572c00e3c9d201848af95ba55c68d7977ef861be20cea69a0e80e4d050f723a",
+  },
+];
+
+describe("agrees with the MPC's key version 2 derivation vectors", () => {
+  it("pins the fixture's constants", () => {
+    expect(MIDNIGHT_CAIP2_ID).toBe("midnight:mainnet");
+    expect(KeyPurpose.Bidirectional).toBe("bidirectional");
+    expect(KeyPurpose.Attestation).toBe("attestation");
+    expect(secp256k1PublicKeyOf(MPC_ROOT_SECRET)).toEqual(parseSecp256k1PublicKey(MPC_ROOT_PUBKEY));
   });
 
-  // 04 || x || y expansion of MPC_PUBKEY: same key, same derived address.
-  const UNCOMPRESSED =
-    "0x0481e037488c6e708c5a28c8bc2e43b7a704f3a869bd129fb6511bcc58e98db243" +
-    "4fd9fffb61ad2ff6c6423cbd51e2d8d9535fef116d48dfeedce3276db6a53446";
+  it.each(BIDIRECTIONAL_VECTORS)(
+    "deriveBidirectionalEpsilon: requester $requester, path '$path'",
+    ({ requester, path, epsilon }) => {
+      expect(deriveBidirectionalEpsilon(requester, path).toString(16).padStart(64, "0")).toBe(
+        epsilon,
+      );
+    },
+  );
 
-  it("accepts the uncompressed form of the same root public key", () => {
-    expect(deriveEvmAddress(UNCOMPRESSED, CONTRACT_ADDRESS, "vault")).toBe(
-      "0x3d4C6Ebe9016168397F6E15De5fd2412e2FB222C",
+  it.each(ATTESTATION_VECTORS)(
+    "deriveAttestationEpsilon: requester $requester",
+    ({ requester, epsilon }) => {
+      expect(deriveAttestationEpsilon(requester).toString(16).padStart(64, "0")).toBe(epsilon);
+    },
+  );
+});
+
+describe("deriveMidnightRequestSigningKey / deriveEvmAddress", () => {
+  it.each(BIDIRECTIONAL_VECTORS)(
+    "requester $requester, path '$path'",
+    ({ requester, path, childPublicKey }) => {
+      expect(deriveMidnightRequestSigningKey(MPC_ROOT_PUBKEY, requester, path)).toEqual(
+        parseSecp256k1PublicKey(childPublicKey),
+      );
+      expect(deriveEvmAddress(MPC_ROOT_PUBKEY, requester, path)).toBe(
+        computeAddress(`0x${childPublicKey}`),
+      );
+    },
+  );
+
+  // The SENDER / "vault" row, reached from each spelling of the same root key.
+  const VAULT_CHILD_PUBLIC_KEY =
+    "04ac8c8b4e88582d4b0cbf06d273c00907dbc3c48663c1caf68ecaca67132cf1f562e6eb93a945e44d7de1d9cb41b50dde7a3542a56d98971d5d44622cfd889856";
+
+  it("accepts the compressed form of the root public key", () => {
+    const compressed = "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa";
+    expect(deriveEvmAddress(compressed, SENDER, "vault")).toBe(
+      computeAddress(`0x${VAULT_CHILD_PUBLIC_KEY}`),
     );
   });
 
-  it("accepts the NEAR form of the same root public key", () => {
+  it("accepts the NEAR form of the root public key", () => {
     // secp256k1: + base58 of the raw X||Y point, the 04 byte dropped.
-    const nearForm = `secp256k1:${encodeBase58(hexToBytes(UNCOMPRESSED.slice(4)))}`;
-    expect(deriveEvmAddress(nearForm, CONTRACT_ADDRESS, "vault")).toBe(
-      "0x3d4C6Ebe9016168397F6E15De5fd2412e2FB222C",
+    const nearForm = `secp256k1:${encodeBase58(hexToBytes(MPC_ROOT_PUBKEY.slice(2)))}`;
+    expect(deriveEvmAddress(nearForm, SENDER, "vault")).toBe(
+      computeAddress(`0x${VAULT_CHILD_PUBLIC_KEY}`),
     );
   });
 
   it("rejects a malformed public key", () => {
-    expect(() => deriveEvmAddress("0x1234", CONTRACT_ADDRESS, "vault")).toThrow();
+    expect(() => deriveEvmAddress("0x1234", SENDER, "vault")).toThrow();
   });
 
   it("normalises the requester: 0x prefix and case do not change the address", () => {
-    const canonical = deriveEvmAddress(MPC_PUBKEY, CONTRACT_ADDRESS, "vault");
-    expect(deriveEvmAddress(MPC_PUBKEY, `0x${CONTRACT_ADDRESS}`, "vault")).toBe(canonical);
-    expect(deriveEvmAddress(MPC_PUBKEY, CONTRACT_ADDRESS.toUpperCase(), "vault")).toBe(canonical);
-  });
-});
-
-// Cross-implementation vectors for accounts derived from an on-ledger
-// record's `path: Bytes<32>`: the MPC renders the path as the lowercase hex
-// of the FULL 32 bytes, verbatim (sig-net/mpc chain-midnight convert.rs), so
-// the TS side must reach the same address via bytesToHex. Golden addresses
-// were generated from an independent construction of the derivation string,
-// like the CASES above: never regenerate them from the implementation.
-describe("deriveEvmAddress from record path bytes (MPC hex rendering)", () => {
-  interface PathBytesCase {
-    name: string;
-    pathBytes: Uint8Array;
-    expectedPathHex: string;
-    expectedAddress: string;
-  }
-
-  const PATH_BYTES_CASES: PathBytesCase[] = [
-    {
-      // A text-style path: the zero padding is part of the rendering.
-      name: "padded ascii literal pad(32, 'caller-path')",
-      pathBytes: asciiPadded("caller-path", 32),
-      expectedPathHex: "63616c6c65722d70617468000000000000000000000000000000000000000000",
-      expectedAddress: "0x26c05D12f8147C8428dcda4d263736062BDE5eA4",
-    },
-    {
-      // A commitment-style path: invalid UTF-8, an interior NUL and a
-      // trailing zero byte, all rendered verbatim (the rendering is total).
-      name: "raw commitment bytes with interior and trailing NULs",
-      pathBytes: new Uint8Array([
-        0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x18, 0xff, 0xfe, 0x00, 0x5c, 0x6d, 0x7e, 0x8f,
-        0x90, 0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x18, 0x29, 0x3a, 0x4b, 0x5c, 0x6d, 0x7e,
-        0x8f, 0x00,
-      ]),
-      expectedPathHex: "a1b2c3d4e5f60718fffe005c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f00",
-      expectedAddress: "0xA05732714EBC6c2366F2876CC817c9998efDc789",
-    },
-  ];
-
-  it.each(PATH_BYTES_CASES)("$name", ({ pathBytes, expectedPathHex, expectedAddress }) => {
-    const pathHex = bytesToHex(pathBytes);
-    expect(pathHex).toBe(expectedPathHex);
-    expect(deriveEvmAddress(MPC_PUBKEY, CONTRACT_ADDRESS, pathHex)).toBe(expectedAddress);
-  });
-});
-
-// The key functions are pinned to the SAME independent golden addresses: an
-// EVM address is the keccak of its public key, so a key whose address matches
-// a golden vector is the key that vector was constructed from.
-describe("deriveMidnightRequestSigningKey", () => {
-  it.each(CASES)("$name: the key's EVM address is the golden address", ({ path, expected }) => {
-    const key = deriveMidnightRequestSigningKey(MPC_PUBKEY, CONTRACT_ADDRESS, path);
-    expect(key.identity).toBe(false);
-    expect(computeAddress(formatSecp256k1PublicKey(key))).toBe(expected);
+    const expected = computeAddress(`0x${VAULT_CHILD_PUBLIC_KEY}`);
+    expect(deriveEvmAddress(MPC_ROOT_PUBKEY, `0x${SENDER}`, "vault")).toBe(expected);
+    expect(deriveEvmAddress(MPC_ROOT_PUBKEY, SENDER.toUpperCase(), "vault")).toBe(expected);
   });
 
   it("round-trips through the published key spelling", () => {
-    const key = deriveMidnightRequestSigningKey(MPC_PUBKEY, CONTRACT_ADDRESS, "vault");
+    const key = deriveMidnightRequestSigningKey(MPC_ROOT_PUBKEY, SENDER, "vault");
     expect(parseSecp256k1PublicKey(formatSecp256k1PublicKey(key))).toEqual(key);
   });
 
   it("is a different key from the contract's response key", () => {
-    expect(deriveMidnightRequestSigningKey(MPC_PUBKEY, CONTRACT_ADDRESS, "vault")).not.toEqual(
-      deriveMidnightResponseKey(MPC_PUBKEY, CONTRACT_ADDRESS),
+    expect(deriveMidnightRequestSigningKey(MPC_ROOT_PUBKEY, SENDER, "vault")).not.toEqual(
+      deriveMidnightResponseKey(MPC_ROOT_PUBKEY, SENDER),
     );
   });
 });
 
+// The MPC renders a record's `path: Bytes<32>` as the lowercase hex of the
+// FULL 32 bytes, verbatim (sig-net/mpc chain-midnight convert.rs).
 describe("deriveSignBidirectionalEventSigningKey / ...SignerEvmAddress", () => {
   interface RecordCase {
     name: string;
+    sender: Uint8Array;
     path: Uint8Array;
-    expectedAddress: string;
+    expectedPathHex: string;
+    childPublicKey: string;
   }
 
-  // The PATH_BYTES_CASES golden addresses, reached from a record: the
-  // functions under test render `sender` and `path` themselves.
   const RECORD_CASES: RecordCase[] = [
     {
-      name: "padded ascii literal pad(32, 'caller-path')",
-      path: asciiPadded("caller-path", 32),
-      expectedAddress: "0x26c05D12f8147C8428dcda4d263736062BDE5eA4",
+      name: "padded ascii literal pad(32, 'vault'): the zero padding is rendered",
+      sender: hexToBytes(SENDER),
+      path: asciiPadded("vault", 32),
+      expectedPathHex: VAULT_PADDED_HEX,
+      childPublicKey:
+        "04de1ef3cab229477a6d6fb92612e48c3980fadb378445b2289e0fdaf6b6aa05b7768fbc6479245c9cb156a832eae7140fb5cf45efce90376e8e3143b3fa304d3a",
     },
     {
-      name: "raw commitment bytes with interior and trailing NULs",
-      path: hexToBytes("a1b2c3d4e5f60718fffe005c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f00"),
-      expectedAddress: "0xA05732714EBC6c2366F2876CC817c9998efDc789",
+      name: "raw commitment bytes",
+      sender: hexToBytes(SENDER),
+      path: hexToBytes(COMMITMENT_HEX),
+      expectedPathHex: COMMITMENT_HEX,
+      childPublicKey:
+        "040c571b89b52843caf3e1b20617bc365eff2c679d7c56d128f1469510a1caddbfd6bfe30677258602eb926eb17da134f3dda2890ab2895e7f844cb8eaa21b561c",
+    },
+    {
+      name: "raw commitment bytes from the zero sender",
+      sender: hexToBytes(ZERO_SENDER),
+      path: hexToBytes(COMMITMENT_HEX),
+      expectedPathHex: COMMITMENT_HEX,
+      childPublicKey:
+        "0485ff14e8374b2a80f495fd146f3aa182a8c33bb0a12f87cf6449af6bf520bf35626d50ff75308ef2c370b84309c4670318d13ddec0fe1901d19f521267b60132",
     },
   ];
-  const SENDER = { bytes: hexToBytes(CONTRACT_ADDRESS) };
 
-  it.each(RECORD_CASES)("$name", ({ path, expectedAddress }) => {
-    expect(deriveSignBidirectionalEventSignerEvmAddress(MPC_PUBKEY, { sender: SENDER, path })).toBe(
-      expectedAddress,
-    );
+  it.each(RECORD_CASES)("$name", ({ sender, path, expectedPathHex, childPublicKey }) => {
+    expect(bytesToHex(path)).toBe(expectedPathHex);
     expect(
-      computeAddress(
-        formatSecp256k1PublicKey(
-          deriveSignBidirectionalEventSigningKey(MPC_PUBKEY, { sender: SENDER, path }),
-        ),
-      ),
-    ).toBe(expectedAddress);
-  });
-
-  it("another sender derives another key for the same path", () => {
-    const path = asciiPadded("caller-path", 32);
+      deriveSignBidirectionalEventSigningKey(MPC_ROOT_PUBKEY, { sender: { bytes: sender }, path }),
+    ).toEqual(parseSecp256k1PublicKey(childPublicKey));
     expect(
-      deriveSignBidirectionalEventSigningKey(MPC_PUBKEY, {
-        sender: { bytes: new Uint8Array(32).fill(0x01) },
+      deriveSignBidirectionalEventSignerEvmAddress(MPC_ROOT_PUBKEY, {
+        sender: { bytes: sender },
         path,
       }),
-    ).not.toEqual(deriveSignBidirectionalEventSigningKey(MPC_PUBKEY, { sender: SENDER, path }));
+    ).toBe(computeAddress(`0x${childPublicKey}`));
   });
 });
 
-// The root secret key behind MPC_PUBKEY (the mpc-keys golden root key).
-const MPC_ROOT_SECRET = Uint8Array.from(
-  Buffer.from("9e3b2f8d1c4a5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f", "hex"),
-);
-const CLIENT_ADDRESS = CONTRACT_ADDRESS;
-
 describe("deriveMidnightResponseKey / deriveMidnightResponseSecretKey", () => {
-  it("matches the independently constructed response key, public and secret side", () => {
-    const expected = parseSecp256k1PublicKey(
-      "033bd4c0204cec4b87d1d3e15f75051dba7e1e80ffaa3c83853192a41bc18ed8c2",
-    );
-    expect(deriveMidnightResponseKey(MPC_PUBKEY, CLIENT_ADDRESS)).toEqual(expected);
-    expect(
-      secp256k1PublicKeyOf(deriveMidnightResponseSecretKey(MPC_ROOT_SECRET, CLIENT_ADDRESS)),
-    ).toEqual(expected);
-  });
-
-  it("secret and public derivations agree: pub(secret) == derived public key", () => {
-    const secret = deriveMidnightResponseSecretKey(MPC_ROOT_SECRET, CLIENT_ADDRESS);
-    expect(secp256k1PublicKeyOf(secret)).toEqual(
-      deriveMidnightResponseKey(MPC_PUBKEY, CLIENT_ADDRESS),
-    );
-  });
+  it.each(ATTESTATION_VECTORS)(
+    "requester $requester: public and secret side are the attestation key",
+    ({ requester, childPublicKey }) => {
+      const expected = parseSecp256k1PublicKey(childPublicKey);
+      expect(deriveMidnightResponseKey(MPC_ROOT_PUBKEY, requester)).toEqual(expected);
+      expect(
+        secp256k1PublicKeyOf(deriveMidnightResponseSecretKey(MPC_ROOT_SECRET, requester)),
+      ).toEqual(expected);
+    },
+  );
 
   it("is not the root key", () => {
-    expect(deriveMidnightResponseKey(MPC_PUBKEY, CLIENT_ADDRESS)).not.toEqual(
-      secp256k1PublicKeyOf(MPC_ROOT_SECRET),
-    );
-  });
-
-  it("is scoped per client contract: a different address derives a different key", () => {
-    const other = "ff".repeat(32);
-    expect(deriveMidnightResponseKey(MPC_PUBKEY, other)).not.toEqual(
-      deriveMidnightResponseKey(MPC_PUBKEY, CLIENT_ADDRESS),
+    expect(deriveMidnightResponseKey(MPC_ROOT_PUBKEY, SENDER)).not.toEqual(
+      parseSecp256k1PublicKey(MPC_ROOT_PUBKEY),
     );
   });
 
   it("normalises the address: 0x prefix and case do not change the key", () => {
-    const canonical = deriveMidnightResponseKey(MPC_PUBKEY, CLIENT_ADDRESS);
-    expect(deriveMidnightResponseKey(MPC_PUBKEY, `0x${CLIENT_ADDRESS}`)).toEqual(canonical);
-    expect(deriveMidnightResponseKey(MPC_PUBKEY, CLIENT_ADDRESS.toUpperCase())).toEqual(canonical);
+    const expected = parseSecp256k1PublicKey(
+      "04a54b896fdab847390fa4fa6f30cd1a55d3913e60fa7e904e85efc21296e150c87d586a3697da37a18ff8a0b0acd793eb852d48f5d0faa5d2c9842f8365e6cfd1",
+    );
+    expect(deriveMidnightResponseKey(MPC_ROOT_PUBKEY, `0x${SENDER}`)).toEqual(expected);
+    expect(deriveMidnightResponseKey(MPC_ROOT_PUBKEY, SENDER.toUpperCase())).toEqual(expected);
   });
 
   it("rejects a root secret key that is not 32 bytes", () => {
-    expect(() => deriveMidnightResponseSecretKey(new Uint8Array(31), CLIENT_ADDRESS)).toThrow(
-      /32 bytes/,
-    );
-  });
-});
-
-// The MPC's own golden fixture (sig-net/mpc signet-crypto/fixtures/
-// midnight-epsilon.json), which its `midnight_epsilon_matches_the_reference_
-// implementation` test asserts `derive_epsilon_midnight(1, ...)` against.
-// Pinning the same constants and epsilons here keeps both sides of the
-// protocol on one derivation string. Never regenerate these from this
-// implementation: copy them from the MPC fixture.
-describe("agrees with the MPC's midnight-epsilon golden fixture", () => {
-  const FIXTURE_REQUESTER = "abf32e141d471192a834779b0a8960aa05a7f94534564f477420eef80f588c48";
-
-  interface FixtureVector {
-    requester: string;
-    path: string;
-    epsilon: string;
-  }
-
-  const FIXTURE_VECTORS: FixtureVector[] = [
-    {
-      requester: FIXTURE_REQUESTER,
-      path: "vault",
-      epsilon: "3c6fb4087edbc9e2cbea5e949a3a6dee2a143aecea25c079e1db314ece1319b1",
-    },
-    {
-      requester: FIXTURE_REQUESTER,
-      path: "midnight response key",
-      epsilon: "e4748f4561c2a6090cf9f70ed68f26b81d637bf38bc832371d33b4823c0ccafa",
-    },
-    {
-      requester: FIXTURE_REQUESTER,
-      path: "",
-      epsilon: "d9763868f45b3e9c7da74a4410abe07af53a792e1dcc9881f9d788c0cff15898",
-    },
-    {
-      requester: "0".repeat(64),
-      path: "a:b:c",
-      epsilon: "3d7d62f5c521828a861cbe7dab3ab7ac86707b73abf84711b986e724f534d974",
-    },
-  ];
-
-  it("pins the fixture's constants", () => {
-    expect(EPSILON_DERIVATION_PREFIX).toBe("sig.network v2.0.0 epsilon derivation");
-    expect(MIDNIGHT_CAIP2_ID).toBe("midnight:mainnet");
-    expect(MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH).toBe("midnight response key");
-  });
-
-  it.each(FIXTURE_VECTORS)("requester $requester, path $path", ({ requester, path, epsilon }) => {
-    expect(deriveEpsilon(requester, path).toString(16).padStart(64, "0")).toBe(epsilon);
+    expect(() => deriveMidnightResponseSecretKey(new Uint8Array(31), SENDER)).toThrow(/32 bytes/);
   });
 });
