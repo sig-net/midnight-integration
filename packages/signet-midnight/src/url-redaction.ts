@@ -1,7 +1,7 @@
 /**
  * A URL cut to its origin, for logs and error messages: an endpoint can carry
  * its access token in the userinfo, the path or the query string (Blockfrost's
- * `project_id`).
+ * `project_id`). A token in the host name is part of the origin and stays.
  *
  * @param url - The URL to render.
  * @returns The URL's scheme, host and port, or `<redacted URL>` when `url`
