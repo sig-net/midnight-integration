@@ -66,9 +66,9 @@ interface NowBlockAnswer {
 
 /**
  * The solidified head (`/walletsolidity/getnowblock`) as a reference block. A solidified block
- * cannot be reorganised away, so a transaction referencing it stays includable until it expires;
- * one referencing an unsolidified head can name a block the chain drops, which the MPC signs but
- * never answers.
+ * cannot be reorganised away, so a transaction referencing it stays includable until it expires.
+ * One referencing an unsolidified head can name a block the chain drops, and then never lands, so
+ * the MPC attests its request unviable once it expires.
  *
  * @param rpcUrl - The java-tron HTTP API base URL
  * @returns The solidified head and its TaPoS reference

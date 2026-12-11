@@ -19,8 +19,6 @@ export {
   tronCaip2Id,
   tronAddress,
   tronInt64Max,
-  tronMaxExpirationSpanSeconds,
-  assertTronExpirationWindowV1,
   evmAddressAbiWord,
   numericAbiWord,
   boolAbiWord,
