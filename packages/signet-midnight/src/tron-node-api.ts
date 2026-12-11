@@ -5,7 +5,7 @@
 
 import type { JsonValue } from "./abi-serde.ts";
 import { bytesToHex, hexToBytes } from "./byte-codecs.ts";
-import { redactUrlQuery } from "./url-redaction.ts";
+import { redactUrlToOrigin } from "./url-redaction.ts";
 
 async function tronNodePost(rpcUrl: string, path: string, body: object): Promise<string> {
   const url = `${rpcUrl.replace(/\/+$/, "")}${path}`;
@@ -17,7 +17,7 @@ async function tronNodePost(rpcUrl: string, path: string, body: object): Promise
   const text = await response.text();
   if (!response.ok) {
     throw new Error(
-      `Tron node ${redactUrlQuery(url)} answered HTTP ${String(response.status)}: ${text}`,
+      `Tron node ${redactUrlToOrigin(url)} answered HTTP ${String(response.status)}: ${text}`,
     );
   }
   return text;

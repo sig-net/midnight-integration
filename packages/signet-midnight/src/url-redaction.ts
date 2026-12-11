@@ -1,18 +1,17 @@
 /**
- * A URL with every query parameter value masked, for logs and error
- * messages: a hosted Midnight endpoint carries its access token in the query
- * string (Blockfrost's `project_id`).
+ * A URL cut to its origin, for logs and error messages: an endpoint can carry
+ * its access token in the userinfo, the path or the query string (Blockfrost's
+ * `project_id`).
  *
  * @param url - The URL to render.
- * @returns The URL with each query value replaced by `REDACTED`, or `url`
- *   unchanged when it has no query string or does not parse as a URL.
+ * @returns The URL's scheme, host and port, or `<redacted URL>` when `url`
+ *   does not parse or its origin is opaque, since such a string can hold a
+ *   token too.
  */
-export function redactUrlQuery(url: string): string {
-  if (!URL.canParse(url)) return url;
-  const parsed = new URL(url);
-  if (parsed.search === "") return url;
-  for (const name of [...parsed.searchParams.keys()]) {
-    parsed.searchParams.set(name, "REDACTED");
-  }
-  return parsed.toString();
+export function redactUrlToOrigin(url: string): string {
+  if (!URL.canParse(url)) return REDACTED_URL;
+  const { origin } = new URL(url);
+  return origin === "null" ? REDACTED_URL : origin;
 }
+
+const REDACTED_URL = "<redacted URL>";
