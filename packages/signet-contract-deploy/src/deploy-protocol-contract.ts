@@ -5,7 +5,7 @@
 // as the transaction builder.
 
 import * as ledger from "@midnightntwrk/ledger-v9";
-import { redactUrlQuery } from "@sig-net/midnight";
+import { redactUrlToOrigin } from "@sig-net/midnight";
 
 import { type DeployConfig, type DeployTransaction, getDeployConfig } from "./plumbing/deploy.ts";
 import { formatNightToGenerateDust } from "./plumbing/dust-generation.ts";
@@ -78,7 +78,7 @@ export interface DeploySettingRow {
 /**
  * Tabulate every environment variable {@link deployProtocolContract} runs
  * with, except the secrets `DEPLOYER_SEED` and `BLOCKFROST_PROJECT_ID`, each
- * with its effective value and every URL's query values masked.
+ * with its effective value and every URL cut to its origin.
  *
  * @param env - The environment the deploy reads.
  * @param midnightNodeConfig - The node config resolved from `env`.
@@ -88,19 +88,24 @@ export function deployEnvironmentTable(
   env: Record<string, string | undefined>,
   midnightNodeConfig: MidnightNodeConfig,
 ): Record<string, DeploySettingRow> {
+  const faucetUrl = getFaucetUrl(env, midnightNodeConfig.networkId);
   const values: Record<string, string> = {
     [MIDNIGHT_NODE_CONFIG_ENV_VARS.networkId]: midnightNodeConfig.networkId,
-    [MIDNIGHT_NODE_CONFIG_ENV_VARS.nodeUrl]: midnightNodeConfig.nodeUrl,
-    [MIDNIGHT_NODE_CONFIG_ENV_VARS.indexerUrl]: midnightNodeConfig.indexerUrl,
-    [MIDNIGHT_NODE_CONFIG_ENV_VARS.indexerWsUrl]: midnightNodeConfig.indexerWsUrl,
-    [MIDNIGHT_NODE_CONFIG_ENV_VARS.proofServerUrl]: midnightNodeConfig.proofServerUrl,
-    [FAUCET_URL_ENV_VAR]: getFaucetUrl(env, midnightNodeConfig.networkId) ?? "(none)",
+    [MIDNIGHT_NODE_CONFIG_ENV_VARS.nodeUrl]: redactUrlToOrigin(midnightNodeConfig.nodeUrl),
+    [MIDNIGHT_NODE_CONFIG_ENV_VARS.indexerUrl]: redactUrlToOrigin(midnightNodeConfig.indexerUrl),
+    [MIDNIGHT_NODE_CONFIG_ENV_VARS.indexerWsUrl]: redactUrlToOrigin(
+      midnightNodeConfig.indexerWsUrl,
+    ),
+    [MIDNIGHT_NODE_CONFIG_ENV_VARS.proofServerUrl]: redactUrlToOrigin(
+      midnightNodeConfig.proofServerUrl,
+    ),
+    [FAUCET_URL_ENV_VAR]: faucetUrl === undefined ? "(none)" : redactUrlToOrigin(faucetUrl),
   };
   return Object.fromEntries(
     Object.entries(values).map(([name, value]) => [
       name,
       {
-        value: redactUrlQuery(value),
+        value,
         source:
           envOrUndefined(env, name) === undefined
             ? DeploySettingSource.Default
