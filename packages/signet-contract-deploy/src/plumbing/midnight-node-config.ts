@@ -154,7 +154,7 @@ function builtInEndpoints(
  * `MIDNIGHT_NODE_INDEXER_URL` naming a self-hosted node and indexer.
  *
  * The node and indexer URLs of a Blockfrost network carry the token as a
- * `project_id` query parameter: render them through `redactUrlQuery` before
+ * `project_id` query parameter: render them through `redactUrlToOrigin` before
  * logging.
  *
  * Parse flow:

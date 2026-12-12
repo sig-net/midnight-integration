@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { redactUrlQuery } from "@sig-net/midnight";
+import { redactUrlToOrigin } from "@sig-net/midnight";
 import { Either, Schema } from "effect";
 
 import { envOrUndefined } from "./env.ts";
@@ -656,14 +656,17 @@ async function indexerBlockQuery<A, I>(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ query, variables: height === undefined ? {} : { offset: { height } } }),
   }).catch((error: unknown) => {
-    throw new Error(`indexer ${redactUrlQuery(indexerUrl)} cannot be reached for the block query`, {
-      cause: error,
-    });
+    throw new Error(
+      `indexer ${redactUrlToOrigin(indexerUrl)} cannot be reached for the block query`,
+      {
+        cause: error,
+      },
+    );
   });
   const text = await response.text();
   if (!response.ok) {
     throw new Error(
-      `indexer ${redactUrlQuery(indexerUrl)} answered the block query with HTTP ${String(response.status)}`,
+      `indexer ${redactUrlToOrigin(indexerUrl)} answered the block query with HTTP ${String(response.status)}`,
     );
   }
   const answer = Schema.decodeUnknownSync(
@@ -677,7 +680,7 @@ async function indexerBlockQuery<A, I>(
   const errors = answer.errors ?? [];
   if (errors.length > 0) {
     throw new Error(
-      `indexer ${redactUrlQuery(indexerUrl)} refused the block query: ${errors.map((error) => error.message).join(", ")}`,
+      `indexer ${redactUrlToOrigin(indexerUrl)} refused the block query: ${errors.map((error) => error.message).join(", ")}`,
     );
   }
   return answer.data?.block ?? undefined;
@@ -712,7 +715,7 @@ export function indexerWalletCacheChain(indexerUrl: string): WalletCacheChain {
     async readTip() {
       const tip = await readTipBlock();
       if (tip === undefined) {
-        throw new Error(`indexer ${redactUrlQuery(indexerUrl)} reports no latest block`);
+        throw new Error(`indexer ${redactUrlToOrigin(indexerUrl)} reports no latest block`);
       }
       let lastTransactionId: bigint | undefined;
       let lastLedgerEventId: bigint | undefined;

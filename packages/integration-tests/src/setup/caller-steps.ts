@@ -6,7 +6,7 @@
 // steps.ts.
 
 import { deployCaller } from "@midnight-integration/test-caller-contract";
-import { redactUrlQuery } from "@sig-net/midnight";
+import { redactUrlToOrigin } from "@sig-net/midnight";
 import { getMidnightNodeConfig, indexerWalletCacheChain } from "@sig-net/midnight-contract-deploy";
 
 import { requireEnv } from "../e2e-env.ts";
@@ -34,7 +34,7 @@ async function waitForIndexedGenesis(indexerUrl: string): Promise<void> {
   while ((await chain.readBlock(0)) === undefined) {
     if (Date.now() > deadline) {
       throw new Error(
-        `indexer ${redactUrlQuery(indexerUrl)} reported no genesis block within ${String(INDEXED_GENESIS_TIMEOUT_MS / MINUTE)} minutes`,
+        `indexer ${redactUrlToOrigin(indexerUrl)} reported no genesis block within ${String(INDEXED_GENESIS_TIMEOUT_MS / MINUTE)} minutes`,
       );
     }
     await new Promise((resolve) => setTimeout(resolve, INDEXED_GENESIS_POLL_MS));
@@ -59,7 +59,7 @@ export async function assertCallerEnvironment(env: NodeJS.ProcessEnv): Promise<v
   await assertHttpReachable("proof server", nodeConfig.proofServerUrl);
   await assertCommandAvailable("compact", ["--version"]);
   console.log(
-    `targeting the ${nodeConfig.networkId} network at ${redactUrlQuery(nodeConfig.nodeUrl)}`,
+    `targeting the ${nodeConfig.networkId} network at ${redactUrlToOrigin(nodeConfig.nodeUrl)}`,
   );
 }
 

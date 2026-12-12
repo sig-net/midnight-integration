@@ -13,7 +13,7 @@
 import {
   contractAddressFromHex,
   hexToBytes,
-  redactUrlQuery,
+  redactUrlToOrigin,
   stripHexPrefix,
 } from "@sig-net/midnight";
 import { envOrUndefined } from "@sig-net/midnight-contract-deploy";
@@ -110,7 +110,7 @@ export async function deployCaller(
   const accountKeys = deriveAccountKeys(deployConfig.deployerSeed, networkId);
 
   console.log(
-    `deploying test-caller-contract to ${networkId} (${redactUrlQuery(deployConfig.midnightNodeConfig.nodeUrl)})`,
+    `deploying test-caller-contract to ${networkId} (${redactUrlToOrigin(deployConfig.midnightNodeConfig.nodeUrl)})`,
   );
 
   const { contractAddress, txId } = await withSyncedWalletFacade(
