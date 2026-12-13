@@ -757,8 +757,9 @@ module Signet {
     return 9223372036854775807;
   }
 
-  // Asserts every numeric field fits its int64 wire field, the MPC encoder's bound: the MPC drops a
-  // request that breaks one, and a dropped request is never answered, so nothing can settle it.
+  // Asserts every numeric field fits its int64 wire field and the contract address carries Tron's
+  // 0x41 prefix, the MPC's bounds on a transaction it encodes: the MPC drops a request that breaks
+  // one, and a dropped request is never answered, so nothing can settle it.
   // Also asserts the transaction expires after its own timestamp, a rule of this module alone: the
   // MPC signs such a request.
   export pure circuit assertTronTriggerSmartContractTxParamsV1<#maxCalldataWords>(
@@ -768,6 +769,10 @@ module Signet {
     assert(txParams.expiration <= tronInt64Max(), "Tron expiration exceeds int64");
     assert(txParams.feeLimit <= tronInt64Max(), "Tron fee limit exceeds int64");
     assert(txParams.callValue <= tronInt64Max(), "Tron call value exceeds int64");
+    assert(
+      (txParams.contractAddress as Vector<21, Uint<8>>)[0] == 0x41,
+      "Tron contract address must carry the 0x41 prefix"
+    );
     assert(txParams.expiration > txParams.timestamp, "Tron expiration must follow its timestamp");
   }
 

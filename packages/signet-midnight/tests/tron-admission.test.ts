@@ -45,6 +45,11 @@ describe("assertTronTriggerSmartContractTxParamsV1", () => {
     ["fee limit past int64", { feeLimit: INT64_MAX + 1n }, "Tron fee limit exceeds int64"],
     ["call value past int64", { callValue: INT64_MAX + 1n }, "Tron call value exceeds int64"],
     [
+      "a contract address without the 0x41 prefix",
+      { contractAddress: Uint8Array.from([0x42, ...new Uint8Array(20).fill(0xaa)]) },
+      "Tron contract address must carry the 0x41 prefix",
+    ],
+    [
       "expiration equal to timestamp",
       { expiration: 1_800_000_000_000n },
       "Tron expiration must follow its timestamp",
