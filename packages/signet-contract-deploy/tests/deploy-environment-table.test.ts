@@ -20,11 +20,11 @@ describe("deployEnvironmentTable", () => {
       NETWORK_ID: { value: "undeployed", source: DeploySettingSource.Default },
       MIDNIGHT_NODE_URL: { value: "http://127.0.0.1:9944", source: DeploySettingSource.Default },
       MIDNIGHT_NODE_INDEXER_URL: {
-        value: "http://127.0.0.1:8088/api/v4/graphql",
+        value: "http://127.0.0.1:8088",
         source: DeploySettingSource.Default,
       },
       MIDNIGHT_NODE_INDEXER_WS_URL: {
-        value: "ws://127.0.0.1:8088/api/v4/graphql/ws",
+        value: "ws://127.0.0.1:8088",
         source: DeploySettingSource.Default,
       },
       MIDNIGHT_NODE_PROOF_SERVER_URL: {
@@ -47,11 +47,11 @@ describe("deployEnvironmentTable", () => {
       NETWORK_ID: { value: "preview", source: DeploySettingSource.Environment },
       MIDNIGHT_NODE_URL: { value: "https://node.example", source: DeploySettingSource.Environment },
       MIDNIGHT_NODE_INDEXER_URL: {
-        value: "https://indexer.preview.midnight.network/api/v4/graphql",
+        value: "https://indexer.preview.midnight.network",
         source: DeploySettingSource.Default,
       },
       MIDNIGHT_NODE_INDEXER_WS_URL: {
-        value: "wss://indexer.preview.midnight.network/api/v4/graphql/ws",
+        value: "wss://indexer.preview.midnight.network",
         source: DeploySettingSource.Default,
       },
       MIDNIGHT_NODE_PROOF_SERVER_URL: {
@@ -66,31 +66,23 @@ describe("deployEnvironmentTable", () => {
     expect(JSON.stringify(table)).not.toContain(SEED);
   });
 
-  it("masks the Blockfrost project token in every URL it reports", () => {
+  it("drops the Blockfrost project token from every URL it reports", () => {
     const env = { NETWORK_ID: "preprod", BLOCKFROST_PROJECT_ID: "token" };
     const table = deployEnvironmentTable(env, getMidnightNodeConfig(env));
-    expect(table.MIDNIGHT_NODE_URL?.value).toBe(
-      "https://rpc.midnight-preprod.blockfrost.io/?project_id=REDACTED",
-    );
-    expect(table.MIDNIGHT_NODE_INDEXER_URL?.value).toBe(
-      "https://midnight-preprod.blockfrost.io/api/v0?project_id=REDACTED",
-    );
-    expect(table.MIDNIGHT_NODE_INDEXER_WS_URL?.value).toBe(
-      "wss://midnight-preprod.blockfrost.io/api/v0/ws?project_id=REDACTED",
-    );
+    expect(table.MIDNIGHT_NODE_URL?.value).toBe("https://rpc.midnight-preprod.blockfrost.io");
+    expect(table.MIDNIGHT_NODE_INDEXER_URL?.value).toBe("https://midnight-preprod.blockfrost.io");
+    expect(table.MIDNIGHT_NODE_INDEXER_WS_URL?.value).toBe("wss://midnight-preprod.blockfrost.io");
     expect(JSON.stringify(table)).not.toContain("token");
   });
 
-  it("masks the query values of an overridden proof server and faucet URL", () => {
+  it("cuts an overridden proof server and faucet URL to its origin", () => {
     const env = {
       MIDNIGHT_NODE_PROOF_SERVER_URL: "https://prover.example/?api_key=token",
       MIDNIGHT_FAUCET_URL: "https://faucet.example/?key=token",
     };
     const table = deployEnvironmentTable(env, getMidnightNodeConfig(env));
-    expect(table.MIDNIGHT_NODE_PROOF_SERVER_URL?.value).toBe(
-      "https://prover.example/?api_key=REDACTED",
-    );
-    expect(table.MIDNIGHT_FAUCET_URL?.value).toBe("https://faucet.example/?key=REDACTED");
+    expect(table.MIDNIGHT_NODE_PROOF_SERVER_URL?.value).toBe("https://prover.example");
+    expect(table.MIDNIGHT_FAUCET_URL?.value).toBe("https://faucet.example");
   });
 });
 

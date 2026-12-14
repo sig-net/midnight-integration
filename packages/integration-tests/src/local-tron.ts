@@ -4,6 +4,7 @@ import {
   hexToBytes,
   type JsonValue,
   stripHexPrefix,
+  trimTrailingSlashes,
   tronAddressFromEvm,
   tronAddressToBase58,
   tronTransactionId,
@@ -39,7 +40,7 @@ async function tronPost<T>(
   body: object,
   stop?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(`${rpcUrl.replace(/\/+$/, "")}${path}`, {
+  const response = await fetch(`${trimTrailingSlashes(rpcUrl)}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -63,7 +64,7 @@ async function tronPost<T>(
  * @throws {Error} If the endpoint is unreachable, is not a ready TRE, or its dev funder account holds no TRX
  */
 export async function assertLocalTre(rpcUrl: string): Promise<void> {
-  const url = `${rpcUrl.replace(/\/+$/, "")}/admin/accounts`;
+  const url = `${trimTrailingSlashes(rpcUrl)}/admin/accounts`;
   let page: string;
   try {
     page = await (await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })).text();

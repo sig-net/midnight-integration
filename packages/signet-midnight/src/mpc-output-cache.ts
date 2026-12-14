@@ -9,6 +9,7 @@
 
 import { type DeployedNetwork, getMpcOutputCacheUrl, MidnightNetwork } from "./constants.ts";
 import type { RequestIdHex } from "./signet-requests.ts";
+import { trimTrailingSlashes } from "./url-trailing-slashes.ts";
 
 /** Where the MPC's output cache lives and which of its namespaces to read. */
 export interface MpcOutputCacheConfig {
@@ -64,10 +65,7 @@ export class MpcOutputCacheReader {
    *   publishes no cache for.
    */
   constructor(config: MpcOutputCacheConfig) {
-    let prefixUrl = config.cacheUrl ?? publishedCacheUrl(config.networkId);
-    while (prefixUrl.endsWith("/")) {
-      prefixUrl = prefixUrl.slice(0, -1);
-    }
+    const prefixUrl = trimTrailingSlashes(config.cacheUrl ?? publishedCacheUrl(config.networkId));
     this.namespaceUrl = `${prefixUrl}/${config.networkId}/${config.signerContractAddress}`;
   }
 

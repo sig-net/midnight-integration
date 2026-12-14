@@ -10,6 +10,7 @@ import {
   tronAddressFromBase58,
   tronAddressFromEvm,
   tronAddressToBase58,
+  tronRequestTimeWindow,
   type TronTriggerSmartContractTxParams,
 } from "../src/index.ts";
 
@@ -162,5 +163,28 @@ describe("buildTronRawTransaction", () => {
     },
   ])("refuses $name", ({ params, owner, error }) => {
     expect(() => buildTronRawTransaction(params, owner)).toThrow(error);
+  });
+});
+
+describe("tronRequestTimeWindow", () => {
+  const REFERENCE_TIMESTAMP = 1_765_700_000_000n;
+
+  it.each([
+    { name: "one millisecond", durationMs: 1n, expiration: 1_765_700_000_001n },
+    { name: "ten minutes", durationMs: 600_000n, expiration: 1_765_700_600_000n },
+    { name: "exactly 24 hours", durationMs: 86_400_000n, expiration: 1_765_786_400_000n },
+  ])("measures $name from the reference timestamp", ({ durationMs, expiration }) => {
+    expect(tronRequestTimeWindow(REFERENCE_TIMESTAMP, durationMs)).toEqual({
+      timestamp: REFERENCE_TIMESTAMP,
+      expiration,
+    });
+  });
+
+  it.each([
+    { name: "a zero duration", durationMs: 0n, error: /must be positive/ },
+    { name: "a negative duration", durationMs: -1n, error: /must be positive/ },
+    { name: "one millisecond past 24 hours", durationMs: 86_400_001n, error: /exceeds/ },
+  ])("refuses $name", ({ durationMs, error }) => {
+    expect(() => tronRequestTimeWindow(REFERENCE_TIMESTAMP, durationMs)).toThrow(error);
   });
 });
