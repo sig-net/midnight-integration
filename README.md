@@ -745,6 +745,24 @@ An attested amount at or above 2^128 therefore fails the settle circuit, with a 
 
 The same builders and readers exist as TypeScript twins under identical names, for composing expected words off-chain (UIs, expected-record builders, tests). The `@sig-net/midnight` test suite keeps them in lockstep with the compiled circuits.
 
+## Tron Request Time Windows
+
+A Tron request carries a `timestamp` and an `expiration`, in milliseconds, and the Tron node and the MPC judge them differently:
+
+- **A Tron node** refuses a transaction whose `expiration` is at or before its head block's time, or more than 24 hours after it.
+- **The MPC** applies no upper limit: it attests a transaction that did not land as `unviable` only once the finalised Tron block time has passed the transaction's `expiration`.
+
+A request whose `expiration` lies further ahead than a node accepts is therefore dropped on broadcast, and stays open, with whatever your contract holds for it, until that `expiration` passes. Set both fields with `tronRequestTimeWindow`, which measures the window from the solidified reference block and throws on a duration above `TRON_MAX_REQUEST_WINDOW_MS` (24 hours):
+
+```ts
+import { getSolidifiedTronReferenceBlock, tronRequestTimeWindow } from "@sig-net/midnight";
+
+const reference = await getSolidifiedTronReferenceBlock(tronRpcUrl);
+const { timestamp, expiration } = tronRequestTimeWindow(reference.timestamp, 3_600_000n);
+```
+
+Choose the shortest window your flow allows, since a transaction that does not land is refunded only after it closes, and keep it well above a minute: the solidified block trails the head by about a minute, so a shorter window is expired before the transaction is broadcast.
+
 ## More Examples
 
 For full integration examples (such as an ERC20 cross chain vault) see the [`sig-net/midnight-examples`](https://github.com/sig-net/midnight-examples) repository.
