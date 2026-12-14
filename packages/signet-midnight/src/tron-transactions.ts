@@ -227,6 +227,36 @@ export function buildTronRawTransaction(
   ]);
 }
 
+/**
+ * The longest time window java-tron accepts: it refuses a transaction whose `expiration` is more
+ * than this many milliseconds past its head block's time.
+ */
+export const TRON_MAX_REQUEST_WINDOW_MS = 86_400_000n;
+
+/**
+ * The `timestamp` and `expiration` of a Tron request, measured from the solidified reference
+ * block's timestamp because java-tron judges `expiration` against its own chain time.
+ *
+ * @param referenceTimestamp - The reference block's timestamp in milliseconds (`TronReferenceBlock.timestamp`)
+ * @param durationMs - How long the transaction stays valid, in milliseconds, at most {@link TRON_MAX_REQUEST_WINDOW_MS}
+ * @returns `timestamp` as the reference and `expiration` as the reference plus the duration
+ * @throws {Error} If the duration is not positive or exceeds {@link TRON_MAX_REQUEST_WINDOW_MS}
+ */
+export function tronRequestTimeWindow(
+  referenceTimestamp: bigint,
+  durationMs: bigint,
+): Pick<TronTriggerSmartContractTxParams, "timestamp" | "expiration"> {
+  if (durationMs <= 0n) {
+    throw new Error(`Tron request window ${String(durationMs)} ms must be positive`);
+  }
+  if (durationMs > TRON_MAX_REQUEST_WINDOW_MS) {
+    throw new Error(
+      `Tron request window ${String(durationMs)} ms exceeds java-tron's limit of ${String(TRON_MAX_REQUEST_WINDOW_MS)} ms`,
+    );
+  }
+  return { timestamp: referenceTimestamp, expiration: referenceTimestamp + durationMs };
+}
+
 /** The unsigned Tron transaction the MPC signs for a request. */
 export interface UnsignedTronTransaction {
   /** The `raw` protobuf bytes. */
