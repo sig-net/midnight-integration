@@ -102,7 +102,9 @@ and three flow files:
   - `executed`: `isEven(6)` returns true, attested at its receipt's block.
   - `failed`: `revertIf(true)` reverts, attested at its receipt's block.
   - `unviable`: an `isEven(7)` request whose window closes 180 seconds
-    after its reference block is signed and never broadcast. Once the
+    after its reference block is signed and never broadcast. The pinned
+    fakenet signs a Tron request whatever its window; the window only has
+    to close within the expiry stage's 8-minute poll. Once the
     solidified chain passes the expiration, the fakenet attests it
     unviable at the first solidified block at or past it (the suite finds
     that block independently).
