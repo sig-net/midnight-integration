@@ -25,7 +25,9 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # dev runs every job but the e2e shards: the zk-keys and cargo caches it saves are the
+    # ones a PR branching from dev restores, so they hold the code just merged.
+    branches: [main, dev]
     # Prose and diagrams: nothing in compile, lint, build or test reads them.
     paths-ignore:
       - "**/*.md"
@@ -45,7 +47,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A dev push skips the e2e shards: its own group keeps it from cancelling a pending
+  # nightly or dispatched run on dev, and from waiting behind one.
+  group: ci-${{ github.ref }}${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '-push' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -310,7 +314,9 @@ jobs:
   integration:
     name: integration ${{ matrix.name }} (compose stack + fakenet + signet-caller e2e)
     needs: integration-build
-    if: github.event_name != 'schedule' || github.event.schedule == '17 3 * * *'
+    if: >-
+      (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *')
+      && !(github.event_name == 'push' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # The flow files split across jobs, each on its own stack: a run is sequential chain
@@ -322,14 +328,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: evm-and-generic
-            vitest-args: "tests/signet-caller-evm-e2e.test.ts tests/signet-caller-e2e.test.ts"
+          - name: evm
+            vitest-args: "tests/signet-caller-evm-e2e.test.ts"
+          - name: generic
+            vitest-args: "tests/signet-caller-e2e.test.ts"
           - name: tron-and-rest
             vitest-args: "--exclude tests/signet-caller-evm-e2e.test.ts --exclude tests/signet-caller-e2e.test.ts"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # First, so the services boot while the toolchain, install and compile below run (the
+      # image pull itself happens in this step); the wait step further down blocks until
+      # they answer.
+      - name: Start the local stack (midnight node, indexer, proof server, anvil, TRE)
+        run: docker compose up -d
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: lts/*
@@ -418,8 +431,6 @@ jobs:
       - name: zk keygen (cache miss only, the build job's entry is gone)
         if: steps.zk.outputs.cache-hit != 'true'
         run: yarn compile:zk
-      - name: Start the local stack (midnight node, indexer, proof server, anvil, TRE)
-        run: docker compose up -d
       - name: Wait for the stack
         run: |
           timeout 180 bash -c 'until curl -fsS http://127.0.0.1:9944/health >/dev/null 2>&1; do sleep 3; done'
