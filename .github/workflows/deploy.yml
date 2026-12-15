@@ -166,7 +166,7 @@ jobs:
         run: yarn install --immutable
       - name: Compile (skip-zk, generates the managed types the deploy imports)
         run: yarn compile
-      # Restore-only: ci.yml's integration job owns saving this cache (it
+      # Restore-only: ci.yml's integration-build job owns saving this cache (it
       # generates BOTH cached contracts' keys, whereas this job generates only
       # signet-signer's, so a save from here would poison the key). An older
       # tag's .compact sources hash to a key nothing saved, so expect a miss
