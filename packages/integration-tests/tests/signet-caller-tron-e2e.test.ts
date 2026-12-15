@@ -79,7 +79,9 @@ const TRON_FEE_LIMIT_SUN = 50_000_000n;
 
 const BROADCAST_VALIDITY_MS = 60n * 60_000n;
 
-const EXPIRING_VALIDITY_MS = 5n * 60_000n;
+// The expiry stage waits up to 8 minutes for the solidified chain to pass the expiration, so the
+// window must close well within that after the request is signed.
+const EXPIRING_VALIDITY_MS = 180_000n;
 
 const uint256Word = (value: bigint): Uint8Array => getBytes(toBeHex(value, 32));
 
