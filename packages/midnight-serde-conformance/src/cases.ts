@@ -126,7 +126,7 @@ export const CASES: CompatibilityCase[] = [
     name: "enum256",
     schema: {
       enum: Array.from({ length: 256 }, (_, index) => ({
-        struct: { [`V${index}`]: { struct: {} } },
+        struct: { ["V" + String(index)]: { struct: {} } },
       })),
     },
     value: { V255: {} },
