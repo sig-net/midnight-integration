@@ -101,9 +101,9 @@ The encoding employed for each supported chain:
 
 ### Serialisation for attestation
 
-After recovering and deserialising the execution output, the MPC maps the decoded values to a subset of supported Compact types, then serialises them as Compact's `serialize<T, N>` does, with `T` the struct derived from that mapping: two version bytes (major and minor, both 0), then each field at its width. The attested output is those bytes, and a contract passes them unchanged to the Compact standard library's `deserialize<T, N>(...)`, with `N` the two version bytes plus the fields' widths.
+After recovering and deserialising the execution output, the MPC maps the decoded values to a subset of supported Compact types, then serialises them as Compact's `serialize<T, N>` does, with `T` the struct derived from that mapping: two version bytes (major and minor, both 0), then each field at its width. The attested output is those bytes, and a contract passes them unchanged to the Compact standard library's `deserialize<T, N>(...)`, with `N` the two version bytes plus the fields' widths. The MPC signs the format the compiler reads, version bytes included, so a contract decodes the attested output with the standard library alone and no circuit reshapes the bytes before decoding.
 
-The schema and the return data must agree. The schema must be empty for an execution that returns no data (a plain transfer, or a contract call without return data), and the attested output is then the two version bytes alone. Otherwise the return data must be canonical ABI: whole words, `bool` 0 or 1, zero high bytes on `address`, zero padding after `bytesN`. Extra trailing words are ignored. Any mismatch is refused and the request stays unanswered. Under `failed` and `unviable` the output is empty, zero bytes, and a settle circuit routes on the verified `outputKind`, never on the width.
+The schema and the return data must agree. The schema must be empty for an execution that returns no data (a plain transfer, or a contract call without return data), and the attested output is then the two version bytes alone: the serialisation of a value with no fields, so the MPC serialises every executed call by the same rule. Otherwise the return data must be canonical ABI: whole words, `bool` 0 or 1, zero high bytes on `address`, zero padding after `bytesN`. Extra trailing words are ignored. Any mismatch is refused and the request stays unanswered. Under `failed` and `unviable` the output is empty, zero bytes, because those outcomes carry no value and nothing deserialises them. A settle circuit routes on the verified `outputKind`, never on the width.
 
 The supported types and their mappings are specific to the execution chain. The following lists are exhaustive.
 
@@ -923,16 +923,28 @@ The last line prints `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. Never run a bare `com
 
 These versions move together. Bumping one alone produces a stack that compiles but does not interoperate, and the failure is usually silent: a responder that does not recognise a request simply never answers it.
 
+Each component sits at the highest stable version that supports compactc 0.38.0-rc.1, and where no stable version does, at the highest release candidate or unstable build that does. midnight-js `6.0.1-0-pre.51c6c647` and compact-js `6.2.0-rc.0` are the only published builds that bind `@midnightntwrk/compact-runtime-v1` 0.23.0, the runtime the 0.38.0-rc.1 compiler's generated code imports and checks for: the stable midnight-js 6.0.0 and compact-js 6.1.0 bind `@midnight-ntwrk/compact-runtime` 0.22.0. The midnight-js pin is a per-commit snapshot, not a tagged release.
+
+Nothing of the `@sig-net/*` 0.27 line interoperates with this set: its contracts, verifier keys, wire format and package APIs are all incompatible with 0.28's.
+
 | Component | Version | Pinned in |
 | ------- | ------ | ------ |
-| `@sig-net/*` npm packages | 0.28.0-rc.0 | [`packages/*/package.json`](packages) |
+| `@sig-net/*` npm packages and the `signet-midnight-serde` crate | 0.28.0-rc.0 | [`packages/*/package.json`](packages), [`packages/midnight-serde-rs/Cargo.toml`](packages/midnight-serde-rs/Cargo.toml) |
 | fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.47.0` | [`docker-compose.yaml`](docker-compose.yaml) |
 | Compact compiler | 0.38.0-rc.1 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
 | Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) |
 | Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) |
 | Midnight proof server | 9.0.2 | [`docker-compose.yaml`](docker-compose.yaml) |
+| `@midnightntwrk/compact-runtime-v1` | 0.23.0 | [`packages/*/package.json`](packages), `RUNTIME_VERSION` in [`packages/midnight-serde-conformance/src/toolchain.ts`](packages/midnight-serde-conformance/src/toolchain.ts) |
+| midnight-js (`@midnightntwrk/midnight-js` and its `midnight-js-*` packages) | 6.0.1-0-pre.51c6c647 | [`packages/*/package.json`](packages) |
+| compact-js (`@midnightntwrk/compact-js`, `@midnightntwrk/compact-js-node`) | 6.2.0-rc.0 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json) |
 | `@midnightntwrk/ledger-v9` | 1.0.2 | [`package.json`](package.json) resolutions |
+| `@midnightntwrk/onchain-runtime-v4` | 4.0.2 | [`package.json`](package.json) resolutions |
+| Midnight wallet SDK (`@midnightntwrk/wallet-sdk-*`) | per package, `wallet-sdk-facade` 5.0.1 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json), [`packages/lib/package.json`](packages/lib/package.json), [`package.json`](package.json) resolutions (`wallet-sdk-address-format` 4.0.1) |
+| `effect` | 3.22.6 | [`package.json`](package.json) resolutions |
 | MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.2, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
+
+**NOTE:** the real MPC ([sig-net/mpc](https://github.com/sig-net/mpc)) serves contracts built from this set only once it adopts `signet-midnight-serde` 0.28, the crate that writes the attested output in Midnight's serialisation. Until then this set runs against the fakenet MPC responder alone.
 
 **NOTE:** each fakenet release names the `@sig-net` version it was built against ([`fakenet-v*` tags](https://github.com/sig-net/solana-signet-program/tags)). The real-EVM integration flow reads the responder's output cache simulation on port 3040 (mapped by [`docker-compose.yaml`](docker-compose.yaml)), the fakenet twin of the MPC's output storage bucket (see [Output Recovery and Serialisation](#output-recovery-and-serialisation)).
 
