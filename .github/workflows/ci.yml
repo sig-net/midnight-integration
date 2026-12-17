@@ -4,8 +4,11 @@
 #                lint + build + test
 #   rust         the signet-midnight-serde crate: fmt + clippy + cargo test
 #                against the COMMITTED conformance corpus (no Node, no compactc)
-#   integration  compose stack + signet-caller e2e, whose setup deploys the
-#                contracts and starts the fakenet responder
+#   integration-build  compile + zk keys (cached) + signet-responder's zk
+#                bundle, which every integration shard downloads
+#   integration  one job per shard of the signet-caller e2e files, each on its
+#                own compose stack, whose setup deploys the contracts and
+#                starts the fakenet responder
 #
 # Everything is FROZEN: npm deps from the committed yarn.lock (installs run
 # --immutable), and the compact toolchain pinned by exact URL (launcher
@@ -13,9 +16,10 @@
 #
 # Caches (compact-*, zk-keys-*) are keyed on those pins, and the cargo-*
 # caches on a crate's Cargo.lock and rust-toolchain.toml, so a hit only skips
-# a download/build/keygen and never changes what is built. Only the integration job
-# saves zk-keys, while the unit job restores read-only. It also pulls the
-# public ghcr.io/sig-net/fakenet image.
+# a download/build/keygen and never changes what is built. Only the integration-build
+# job saves zk-keys, while the unit job and the integration shards restore read-only (a
+# shard regenerates them only when the entry is gone). The shards also pull the public
+# ghcr.io/sig-net/fakenet image.
 
 name: ci
 
@@ -133,7 +137,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-      - name: Restore prebuilt zk proving keys (read-only, the integration job saves)
+      - name: Restore prebuilt zk proving keys (read-only, the integration-build job saves)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -194,11 +198,11 @@ jobs:
       - name: Tests (Borsh compatibility corpus and native types, frozen deps)
         run: cargo test --locked
 
-  integration:
-    name: integration (compose stack + fakenet + signet-caller e2e)
+  integration-build:
+    name: integration build (compile + zk keys + signet-responder bundle)
     if: github.event_name != 'schedule' || github.event.schedule == '17 3 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,7 +270,7 @@ jobs:
             packages/test-caller-contract/src/managed
           key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact', '!packages/signet-responder/src/*.compact') }}
       # The responder's bundle is never in the zk cache: `yarn compile:zk`
-      # builds it on a miss, and on a hit the suite's setup builds it.
+      # builds it on a miss, and the step after the save builds it on a hit.
       - name: Cache signet-responder's cargo registry and build output (its zk bundle)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -288,6 +292,132 @@ jobs:
             packages/signet-signer/src/managed
             packages/test-caller-contract/src/managed
           key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact', '!packages/signet-responder/src/*.compact') }}
+      - name: signet-responder zk bundle (cache hit only; the keygen above built it on a miss)
+        if: steps.zk.outputs.cache-hit == 'true'
+        run: yarn compile:signet-responder:zk
+      # The bundle comes from this commit's sources, so the shards' setup trusts it
+      # (TRUST_PREBUILT_ZK_KEYS) instead of each rebuilding it.
+      - name: Upload the signet-responder zk bundle for the integration shards
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signet-responder-managed
+          path: packages/signet-responder/src/managed
+          retention-days: 1
+          if-no-files-found: error
+          # A rerun of this job replaces the bundle its first attempt uploaded.
+          overwrite: true
+
+  integration:
+    name: integration ${{ matrix.name }} (compose stack + fakenet + signet-caller e2e)
+    needs: integration-build
+    if: github.event_name != 'schedule' || github.event.schedule == '17 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # The flow files split across jobs, each on its own stack: a run is sequential chain
+    # waits and proofs, so one runner takes the sum of its files. Every file runs the
+    # idempotent initialise itself, and each job's setup deploys every target. The last
+    # shard excludes the others' files rather than naming its own, so a new flow file
+    # runs there without a matrix edit.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: evm-and-generic
+            vitest-args: "tests/signet-caller-evm-e2e.test.ts tests/signet-caller-e2e.test.ts"
+          - name: tron-and-rest
+            vitest-args: "--exclude tests/signet-caller-evm-e2e.test.ts --exclude tests/signet-caller-e2e.test.ts"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          # corepack owns yarn: the action's yarn-1 cache probe would die here
+          package-manager-cache: false
+      - name: Enable corepack (yarn 4 via the packageManager field)
+        run: corepack enable
+      - name: Restore the compact toolchain (keyed on the pinned versions)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.compact
+            ~/.local/bin/compact
+          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.36.0
+      - name: Install the compact toolchain (pinned launcher + compiler, per AGENTS.md)
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
+          # Launcher pinned to compact-v0.5.3 (never releases/latest).
+          if ! command -v compact >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
+              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
+            echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
+            sh /tmp/compact-installer.sh
+          fi
+          # compactc 0.36.0, fetched by exact URL and checksum, then adopted by
+          # the launcher. Part of the ledger-9 matched set (see
+          # docker-compose.yaml). Bump it with the npm stack.
+          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          if [ ! -x "$COMPACTC_DIR/compactc" ]; then
+            mkdir -p "$COMPACTC_DIR"
+            curl -fsSL --retry 4 -o /tmp/compactc.zip \
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
+            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+            unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
+            chmod +x "$COMPACTC_DIR"/*
+          fi
+          # Adopt the on-disk version. If the launcher refuses, wire its symlinks.
+          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact compile --version
+      - name: Read the compact compiler version (part of the zk cache key)
+        id: compact
+        run: |
+          # The zk-key cache must bust on any compiler bump. The version directory
+          # name is the exact pin, whatever `compact compile --version` prints.
+          target="$(readlink -f "$(command -v compactc)")"
+          version="$(basename "$(dirname "$(dirname "$target")")")"
+          case "$version" in [0-9]*) ;; *) version="$(compact compile --version)" ;; esac
+          echo "version=$(printf '%s' "$version" | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
+      - name: Install dependencies (frozen, from the committed yarn.lock)
+        run: yarn install --immutable
+      - name: Compile (skip-zk)
+        run: yarn compile
+      - name: Restore prebuilt zk proving keys
+        id: zk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/signet-signer/src/managed
+            packages/test-caller-contract/src/managed
+          key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact', '!packages/signet-responder/src/*.compact') }}
+      # A lone rerun of this shard can outlive the build job's outputs (the cache entry
+      # evicted, the bundle artifact expired after a day): it then builds what is missing
+      # itself, exactly as one job built everything before the split.
+      - name: Download the signet-responder zk bundle the build job made
+        id: bundle
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signet-responder-managed
+          path: packages/signet-responder/src/managed
+      # A partial download must not pass the setup's prover-key presence check.
+      - name: Drop a partially downloaded bundle's keys
+        if: steps.bundle.outcome != 'success'
+        run: rm -rf packages/signet-responder/src/managed/keys
+      - name: Cache signet-responder's cargo registry and build output (rebuilding a missing bundle)
+        if: steps.zk.outputs.cache-hit != 'true' || steps.bundle.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/signet-responder/minocrab/target
+          key: cargo-signet-responder-zk-${{ runner.os }}-${{ hashFiles('packages/signet-responder/minocrab/Cargo.lock', 'packages/signet-responder/minocrab/rust-toolchain.toml') }}
+      - name: zk keygen (cache miss only, the build job's entry is gone)
+        if: steps.zk.outputs.cache-hit != 'true'
+        run: yarn compile:zk
       - name: Start the local stack (midnight node, indexer, proof server, anvil, TRE)
         run: docker compose up -d
       - name: Wait for the stack
@@ -303,10 +433,14 @@ jobs:
       # responder. Anvil is the EVM chain the flow files and the responder
       # share: the setup deploys the EVM target and funds the derived sender
       # there.
-      - name: Integration suite (generic, real-EVM and Tron signet-caller e2e)
+      - name: Integration suite (this shard's signet-caller e2e files)
         env:
           TRUST_PREBUILT_ZK_KEYS: "1"
-        run: yarn test:integration-tests
+          SHARD_VITEST_ARGS: ${{ matrix.vitest-args }}
+        # vitest-args is space-separated: split it into one argument per word.
+        run: |
+          read -ra args <<<"$SHARD_VITEST_ARGS"
+          yarn test:integration-tests "${args[@]}"
       - name: Collect service logs
         if: failure()
         run: |
@@ -317,5 +451,5 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: integration-logs
+          name: integration-logs-${{ matrix.name }}
           path: ci-logs/
