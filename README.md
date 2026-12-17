@@ -930,7 +930,7 @@ Nothing of the `@sig-net/*` 0.27 line interoperates with this set: its contracts
 | Component | Version | Pinned in |
 | ------- | ------ | ------ |
 | `@sig-net/*` npm packages and the `signet-midnight-serde` crate | 0.28.0-rc.0 | [`packages/*/package.json`](packages), [`packages/midnight-serde-rs/Cargo.toml`](packages/midnight-serde-rs/Cargo.toml) |
-| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.47.0` | [`docker-compose.yaml`](docker-compose.yaml) |
+| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.48.0` | [`docker-compose.yaml`](docker-compose.yaml) |
 | Compact compiler | 0.38.0-rc.1 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
 | Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) |
 | Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) |
