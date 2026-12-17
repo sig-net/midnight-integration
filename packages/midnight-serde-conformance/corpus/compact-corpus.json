@@ -112,5 +112,49 @@
     },
     "length": 32,
     "hex": "0000019210000000000000000000000000000000000000000000000000000000"
+  },
+  {
+    "name": "composed",
+    "value": {
+      "inner": {
+        "flag": true,
+        "amount": 4294967295
+      },
+      "items": [
+        {
+          "flag": false,
+          "amount": 1
+        },
+        {
+          "flag": true,
+          "amount": 16909060
+        }
+      ],
+      "digest": {
+        "is_some": true,
+        "value": [222, 173, 190, 239]
+      },
+      "choice": {
+        "is_left": true,
+        "left": {
+          "flag": true,
+          "amount": 7
+        },
+        "right": 513
+      },
+      "pair": {
+        "0": 255,
+        "1": "18446744073709551615"
+      },
+      "done": true
+    },
+    "hex": "000001ffffffff0001000000010403020101deadbeef0101070000000102ffffffffffffffffff01"
+  },
+  {
+    "name": "enum256",
+    "value": {
+      "V255": {}
+    },
+    "hex": "0000ff"
   }
 ]

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "compile": "node --import tsx src/compile.ts",
-    "generate": "node --import tsx src/generate.ts",
+    "generate": "node --import tsx src/generate.ts && yarn run -T prettier --write corpus/compact-corpus.json",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run --exclude tests/response-sweep.test.ts",
     "test:sweep": "vitest run tests/response-sweep.test.ts"
