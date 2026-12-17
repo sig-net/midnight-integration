@@ -215,17 +215,31 @@ describe("transferNightOutputs", () => {
     facade.balanceUnprovenTransaction.mockRejectedValueOnce(
       new Error("Insufficient generated dust to cover the fee (have 1, need 5)"),
     );
-    await transferNightOutputs(
+    // The DUST grows past what the refusal had but short of what it needs, then reaches it.
+    const short: Partial<FacadeState> = {
+      unshielded: state.unshielded,
+      dust: { balance: () => 4n } as Partial<FacadeState["dust"]> as FacadeState["dust"],
+    };
+    const enough: Partial<FacadeState> = {
+      unshielded: state.unshielded,
+      dust: { balance: () => 5n } as Partial<FacadeState["dust"]> as FacadeState["dust"],
+    };
+    facade.waitForSyncedState
+      .mockResolvedValueOnce(short as FacadeState)
+      .mockResolvedValueOnce(enough as FacadeState);
+    const result = transferNightOutputs(
       wallet,
       keys,
       state,
       [{ toUnshieldedAddress: address, amount: 7n }],
       "undeployed",
     );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await result;
     expect(console.log).toHaveBeenCalledWith(
       expect.stringContaining("DUST the fee needs, waiting for the rest to generate"),
     );
-    expect(facade.waitForSyncedState).toHaveBeenCalledOnce();
+    expect(facade.waitForSyncedState).toHaveBeenCalledTimes(2);
     expect(facade.transferTransaction).toHaveBeenCalledOnce();
     expect(facade.balanceUnprovenTransaction).toHaveBeenCalledTimes(2);
     for (const [transaction] of facade.balanceUnprovenTransaction.mock.calls) {
