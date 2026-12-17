@@ -12,6 +12,9 @@ export interface CompatibilityCase {
   bytes: Uint8Array;
 }
 
+/** Schema of the fixture's `Inner` struct. */
+const INNER: Schema = { struct: { flag: "bool", amount: "u32" } };
+
 /** One case per type of the supported subset, each checked against its compiled fixture. */
 export const CASES: CompatibilityCase[] = [
   ...[0n, 1n, (1n << 128n) - 1n].map((amount) => ({
@@ -83,5 +86,50 @@ export const CASES: CompatibilityCase[] = [
     value: { ok: true, amount: 4242n },
     length: 32,
     bytes: pureCircuits.serPaddedResult({ ok: true, amount: 4242n }),
+  },
+  {
+    name: "composed",
+    schema: {
+      struct: {
+        inner: INNER,
+        items: { array: { type: INNER, len: 2 } },
+        digest: { struct: { is_some: "bool", value: { array: { type: "u8", len: 4 } } } },
+        choice: { struct: { is_left: "bool", left: INNER, right: "u16" } },
+        pair: { struct: { 0: "u8", 1: "u64" } },
+        done: "bool",
+      },
+    },
+    value: {
+      inner: { flag: true, amount: 4294967295 },
+      items: [
+        { flag: false, amount: 1 },
+        { flag: true, amount: 16909060 },
+      ],
+      digest: { is_some: true, value: [0xde, 0xad, 0xbe, 0xef] },
+      choice: { is_left: true, left: { flag: true, amount: 7 }, right: 513 },
+      pair: { 0: 255, 1: (1n << 64n) - 1n },
+      done: true,
+    },
+    bytes: pureCircuits.serComposed({
+      inner: { flag: true, amount: 4294967295n },
+      items: [
+        { flag: false, amount: 1n },
+        { flag: true, amount: 16909060n },
+      ],
+      digest: { is_some: true, value: Uint8Array.of(0xde, 0xad, 0xbe, 0xef) },
+      choice: { is_left: true, left: { flag: true, amount: 7n }, right: 513n },
+      pair: [255n, (1n << 64n) - 1n],
+      done: true,
+    }),
+  },
+  {
+    name: "enum256",
+    schema: {
+      enum: Array.from({ length: 256 }, (_, index) => ({
+        struct: { ["V" + String(index)]: { struct: {} } },
+      })),
+    },
+    value: { V255: {} },
+    bytes: pureCircuits.serWide(255),
   },
 ];

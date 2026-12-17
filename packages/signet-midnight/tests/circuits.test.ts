@@ -590,7 +590,8 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
       "2985be91d1a1191749abaee288eed371d19607e69cec0b43468cb750a9dc8d00",
     );
     // Shared vector: sig-net/mpc's compact-hashing tests hash this 32-byte output and digest it.
-    const outputHash = calculateAttestedOutputHash(bytes(32, 0xab));
+    const outputHash: Uint8Array = pureCircuits.calculateAttestedOutputHash32(bytes(32, 0xab));
+    expect(calculateAttestedOutputHash(bytes(32, 0xab))).toEqual(outputHash);
     expect(bytesToHex(outputHash)).toBe(
       "ebb2798826150dd6a814821b318928f517888e8978ca5207a35b3fc5253d1f00",
     );
