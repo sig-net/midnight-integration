@@ -30,21 +30,17 @@ export {
 // ---- Fixed-width output hash oracles (tests only) --------------------------
 // The size-generic output hash and verify circuits cannot appear in the
 // export list above. These fixed-width instantiations exist solely to pin
-// the TS twin in ecdsa-attestation.ts against the compiled circuits (widths
-// 0, 1, 2, 32 and 100, where 0 is the empty output of a failed or unviable
-// execution). Client contracts instantiate the generic circuits at their own
-// width.
+// the TS twin in ecdsa-attestation.ts against the compiled circuits at
+// widths of a serialised output: 0 is the empty output of a failed or
+// unviable execution, 2 the version bytes alone of an executed call that
+// returns nothing, 3 a Boolean, 4 a Boolean with a trailing zero byte, 34 a
+// Bytes<32> and 102 a Bytes<100>. Client contracts instantiate the generic
+// circuits at their own width.
 
 export pure circuit calculateAttestedOutputHash0(
   serializedOutput: Bytes<0>
 ): Bytes<32> {
   return calculateAttestedOutputHashV1<0>(serializedOutput);
-}
-
-export pure circuit calculateAttestedOutputHash1(
-  serializedOutput: Bytes<1>
-): Bytes<32> {
-  return calculateAttestedOutputHashV1<1>(serializedOutput);
 }
 
 export pure circuit calculateAttestedOutputHash2(
@@ -53,36 +49,48 @@ export pure circuit calculateAttestedOutputHash2(
   return calculateAttestedOutputHashV1<2>(serializedOutput);
 }
 
-export pure circuit calculateAttestedOutputHash32(
-  serializedOutput: Bytes<32>
+export pure circuit calculateAttestedOutputHash3(
+  serializedOutput: Bytes<3>
 ): Bytes<32> {
-  return calculateAttestedOutputHashV1<32>(serializedOutput);
+  return calculateAttestedOutputHashV1<3>(serializedOutput);
 }
 
-export pure circuit calculateAttestedOutputHash100(
-  serializedOutput: Bytes<100>
+export pure circuit calculateAttestedOutputHash4(
+  serializedOutput: Bytes<4>
 ): Bytes<32> {
-  return calculateAttestedOutputHashV1<100>(serializedOutput);
+  return calculateAttestedOutputHashV1<4>(serializedOutput);
+}
+
+export pure circuit calculateAttestedOutputHash34(
+  serializedOutput: Bytes<34>
+): Bytes<32> {
+  return calculateAttestedOutputHashV1<34>(serializedOutput);
+}
+
+export pure circuit calculateAttestedOutputHash102(
+  serializedOutput: Bytes<102>
+): Bytes<32> {
+  return calculateAttestedOutputHashV1<102>(serializedOutput);
 }
 
 // Fixed-width instantiations of verifyAttestedOutputV1, pinning its TS twin
 // verifyAttestedOutput, including the trailing-zero case the length check
-// exists for (a 2-byte output against a 1-byte attestation).
+// exists for (a 4-byte output against a 3-byte attestation).
 
-export pure circuit verifyAttestedOutput1(
-  serializedOutput: Bytes<1>,
+export pure circuit verifyAttestedOutput3(
+  serializedOutput: Bytes<3>,
   attestedOutputLength: Uint<64>,
   attestedOutputHash: Bytes<32>
 ): Boolean {
-  return verifyAttestedOutputV1<1>(serializedOutput, attestedOutputLength, attestedOutputHash);
+  return verifyAttestedOutputV1<3>(serializedOutput, attestedOutputLength, attestedOutputHash);
 }
 
-export pure circuit verifyAttestedOutput2(
-  serializedOutput: Bytes<2>,
+export pure circuit verifyAttestedOutput4(
+  serializedOutput: Bytes<4>,
   attestedOutputLength: Uint<64>,
   attestedOutputHash: Bytes<32>
 ): Boolean {
-  return verifyAttestedOutputV1<2>(serializedOutput, attestedOutputLength, attestedOutputHash);
+  return verifyAttestedOutputV1<4>(serializedOutput, attestedOutputLength, attestedOutputHash);
 }
 
 // ---- Fixed-width transaction digest oracles (tests only) --------------------
@@ -129,12 +137,12 @@ export pure circuit verifyRespondBidirectionalEvent0(
   );
 }
 
-export pure circuit verifyRespondBidirectionalEvent32(
-  serializedOutput: Bytes<32>,
+export pure circuit verifyRespondBidirectionalEvent34(
+  serializedOutput: Bytes<34>,
   respondBidirectionalEvent: RespondBidirectionalEventV1,
   mpcResponseKey: Secp256k1Point
 ): Boolean {
-  return verifyRespondBidirectionalEventV1<32>(
+  return verifyRespondBidirectionalEventV1<34>(
     serializedOutput,
     respondBidirectionalEvent,
     mpcResponseKey

@@ -326,7 +326,8 @@ describe(`Tron golden vectors (sig-net/mpc ${FIXTURE.mpcCommit})`, () => {
         isContractCall,
         evmTraceOutputFromTronReceipt(receipt),
       );
-      expect(bytesToHex(recovered)).toBe(output);
+      // The MPC at the fixture's commit attests the value without the version bytes.
+      expect(bytesToHex(recovered)).toBe(`0000${output ?? ""}`);
       const returnData = receipt.contractResult?.[0] ?? "";
       const success = BigInt(`0x${returnData}`) === 1n;
       expect(deserializeEvmOutput(schema, `0x${returnData}`)).toEqual({ success });

@@ -6,6 +6,7 @@ import {
   asciiPadded,
   boolAbiWord,
   bytesToHex,
+  calculateAttestedOutputHash,
   calculateEvmType2TxParamsDigest,
   calculateRequestId,
   calculateTronTriggerSmartContractTxParamsDigest,
@@ -588,7 +589,8 @@ describe("calculateRequestIdV1 (circuit/TS lockstep)", () => {
     expect(bytesToHex(requestId)).toBe(
       "2985be91d1a1191749abaee288eed371d19607e69cec0b43468cb750a9dc8d00",
     );
-    const outputHash = pureCircuits.calculateAttestedOutputHash32(bytes(32, 0xab));
+    // Shared vector: sig-net/mpc's compact-hashing tests hash this 32-byte output and digest it.
+    const outputHash = calculateAttestedOutputHash(bytes(32, 0xab));
     expect(bytesToHex(outputHash)).toBe(
       "ebb2798826150dd6a814821b318928f517888e8978ca5207a35b3fc5253d1f00",
     );

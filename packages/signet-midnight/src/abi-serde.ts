@@ -1,4 +1,4 @@
-import { type BorshValue, compactSerialize, type Schema } from "@sig-net/midnight-serde";
+import { compactSerialize, type CompactValue, type Schema } from "@sig-net/midnight-serde";
 import { ethers } from "ethers";
 
 import type { TronTransactionInfo } from "./tron-node-api.ts";
@@ -76,25 +76,25 @@ export function deserializeEvmOutput(
 }
 
 // ---------------------------------------------------------------------------
-// 2. decoded values -> respond bytes  (Borsh schema derived from the output schema)
+// 2. decoded values -> respond bytes  (serde schema derived from the output schema)
 // ---------------------------------------------------------------------------
 
 /**
  * The ABI output types the MPC attests, and what each maps to. The respond
- * bytes are the Borsh serialisation of a struct with one member per output
- * field, in schema order, typed by this mapping:
+ * bytes are Midnight's serialisation (Compact's `serialize<T, N>`) of a
+ * struct with one member per output field, in schema order, typed by this
+ * mapping: the two version bytes, then each member at its width below.
  *
- * - {@link EvmOutputTypeKind.Bool}: ABI `bool`, Borsh `bool`, Compact `Boolean` (1 byte).
- * - {@link EvmOutputTypeKind.Uint256}: ABI `uint256`, Borsh `[u8; 32]`
- *   holding the value LITTLE-endian, the byte order of every Borsh and
- *   Compact integer, Compact `Bytes<32>` (32 bytes). A circuit that wants a
- *   number narrows it with `checkedTruncationU128`, which aborts above
- *   2^128 - 1. The ABI wire word is big-endian: the MPC reverses it once,
- *   here, so no circuit has to.
- * - {@link EvmOutputTypeKind.Address}: ABI `address`, Borsh `[u8; 20]`
- *   holding the address bytes, Compact `Bytes<20>` (20 bytes).
- * - {@link EvmOutputTypeKind.FixedBytes}: ABI `bytes1` to `bytes32`, Borsh
- *   `[u8; N]`, Compact `Bytes<N>` (N bytes).
+ * - {@link EvmOutputTypeKind.Bool}: ABI `bool`, Compact `Boolean` (1 byte).
+ * - {@link EvmOutputTypeKind.Uint256}: ABI `uint256`, Compact `Bytes<32>`
+ *   (32 bytes) holding the value LITTLE-endian, the byte order of every
+ *   Compact integer. A circuit that wants a number narrows it with
+ *   `checkedTruncationU128`, which aborts above 2^128 - 1. The ABI wire word
+ *   is big-endian: the MPC reverses it once, here, so no circuit has to.
+ * - {@link EvmOutputTypeKind.Address}: ABI `address`, Compact `Bytes<20>`
+ *   (20 bytes) holding the address bytes.
+ * - {@link EvmOutputTypeKind.FixedBytes}: ABI `bytes1` to `bytes32`, Compact
+ *   `Bytes<N>` (N bytes).
  *
  * Every other ABI type is unsupported: the MPC drops a request whose output
  * schema names one, and {@link deriveRespondSchema} throws on it.
@@ -106,10 +106,10 @@ export enum EvmOutputTypeKind {
   FixedBytes = "bytesN",
 }
 
-/** The byte width of an ABI word, and of the Borsh array a `uint256` output maps to. */
+/** The byte width of an ABI word, and of the `Bytes<32>` a `uint256` output maps to. */
 const ABI_WORD_BYTES = 32;
 
-/** The byte width of an EVM address, and of the Borsh array an `address` output maps to. */
+/** The byte width of an EVM address, and of the `Bytes<20>` an `address` output maps to. */
 const EVM_ADDRESS_BYTES = 20;
 
 /**
@@ -118,7 +118,7 @@ const EVM_ADDRESS_BYTES = 20;
  * it as `uint256`: the MPC matches the same raw string.
  *
  * @param type - The ABI type string of an output schema field.
- * @returns The field's kind and respond byte width, or `undefined` for an unsupported type.
+ * @returns The field's kind and serialised byte width, or `undefined` for an unsupported type.
  */
 function classifyEvmOutputType(
   type: string,
@@ -151,7 +151,7 @@ export function unsupportedEvmOutputFields(schema: EvmSchemaInput): EvmSchemaFie
   );
 }
 
-/** An output schema field with its {@link EvmOutputTypeKind} and respond byte width. */
+/** An output schema field with its {@link EvmOutputTypeKind} and serialised byte width. */
 interface ClassifiedEvmOutputField extends EvmSchemaField {
   readonly kind: EvmOutputTypeKind;
   readonly bytes: number;
@@ -182,15 +182,16 @@ function classifiedEvmOutputFields(schema: EvmSchemaInput): ClassifiedEvmOutputF
 }
 
 /**
- * The Borsh schema the respond bytes of an executed call are serialised
- * with: a struct with one member per output field, in schema order, each
- * typed by {@link EvmOutputTypeKind}. An empty output schema derives an
- * empty struct, which serialises to zero bytes. Borsh writes struct members
- * in the struct object's key order, which equals schema order because field
- * names are Solidity identifiers (see {@link parseSchemaShape}).
+ * The `@sig-net/midnight-serde` schema the respond bytes of an executed call
+ * are serialised with: a struct with one member per output field, in schema
+ * order, each typed by {@link EvmOutputTypeKind}. An empty output schema
+ * derives an empty struct, which serialises to the two version bytes alone.
+ * Struct members are written in the struct object's key order, which equals
+ * schema order because field names are Solidity identifiers (see
+ * {@link parseSchemaShape}).
  *
  * @param schema - The outputDeserializationSchema: parsed, JSON text, or the raw NUL-padded on-chain bytes.
- * @returns The derived Borsh struct schema.
+ * @returns The derived struct schema.
  * @throws {Error} If the schema is malformed or names an unsupported ABI type.
  */
 export function deriveRespondSchema(schema: EvmSchemaInput): Schema {
@@ -206,24 +207,31 @@ export function deriveRespondSchema(schema: EvmSchemaInput): Schema {
   };
 }
 
+/** The width of the version bytes that open every serialisation: the whole of a value with no fields. */
+const SERIALISATION_VERSION_BYTES = compactSerialize({ struct: {} }, {}).length;
+
 /**
- * The byte width of the respond bytes an output schema derives: the sum of
- * its fields' widths under {@link EvmOutputTypeKind}, what a settle circuit
- * declares as its `Bytes<N>` output argument.
+ * The byte width of the respond bytes an output schema derives: the two
+ * version bytes plus its fields' widths under {@link EvmOutputTypeKind}, the
+ * `N` a settle circuit declares as its `Bytes<N>` output argument and gives
+ * `deserialize<T, N>`.
  *
  * @param schema - The outputDeserializationSchema: parsed, JSON text, or the raw NUL-padded on-chain bytes.
- * @returns The exact serialised width, 0 for an empty schema.
+ * @returns The exact serialised width, 2 for an empty schema.
  * @throws {Error} If the schema is malformed or names an unsupported ABI type.
  */
 export function respondOutputWidth(schema: EvmSchemaInput): number {
-  return classifiedEvmOutputFields(schema).reduce((width, field) => width + field.bytes, 0);
+  return classifiedEvmOutputFields(schema).reduce(
+    (width, field) => width + field.bytes,
+    SERIALISATION_VERSION_BYTES,
+  );
 }
 
 /**
  * The 32-byte LITTLE-endian encoding of a `uint256` output value, as ethers
  * decodes it (bigint) or as indexer JSON renders it (a number or a decimal
- * string). This is the ABI wire word reversed: the Borsh integer byte order,
- * which a Compact `Uint<128>` reads directly.
+ * string). This is the ABI wire word reversed: the Compact integer byte
+ * order, which a Compact `Uint<128>` reads directly.
  *
  * @param value - The decoded value.
  * @param name - The field name, for the error message.
@@ -257,7 +265,7 @@ function uint256Word(value: AbiDecodedValue, name: string): number[] {
  *
  * @param value - The decoded value.
  * @param field - The field, for the error message.
- * @returns The value's bytes, length-checked by Borsh against the schema.
+ * @returns The value's bytes, length-checked by the serialiser against the schema.
  * @throws {TypeError} If the value is neither a hex string nor bytes.
  */
 function byteString(value: AbiDecodedValue, field: EvmSchemaField): number[] {
@@ -267,15 +275,16 @@ function byteString(value: AbiDecodedValue, field: EvmSchemaField): number[] {
 }
 
 /**
- * Serialise ABI-decoded output into the respond bytes the MPC attests: the
- * Borsh encoding of {@link deriveRespondSchema}'s struct over the output's
- * values. A `uint256` is carried whole as 32 little-endian bytes, so no
+ * Serialise ABI-decoded output into the respond bytes the MPC attests:
+ * Midnight's serialisation of {@link deriveRespondSchema}'s struct over the
+ * output's values, version bytes included, which a contract passes unchanged
+ * to `deserialize<T, N>` with `N` = {@link respondOutputWidth}. A `uint256` is carried whole as 32 little-endian bytes, so no
  * value is narrowed off chain: a circuit that wants a number narrows the
  * `Bytes<32>` with `checkedTruncationU128`.
  *
  * @param schema - The outputDeserializationSchema: parsed, JSON text, or the raw NUL-padded on-chain bytes.
  * @param output - The decoded values keyed by field name, as {@link deserializeEvmOutput} returns them.
- * @returns The unpadded respond bytes, {@link respondOutputWidth} long.
+ * @returns The respond bytes, {@link respondOutputWidth} long.
  * @throws {Error} If the schema is malformed or names an unsupported type, a
  *   field is missing from `output`, or a value is outside its type.
  */
@@ -283,8 +292,8 @@ export function serializeRespondOutput(
   schema: EvmSchemaInput,
   output: AbiDecodedOutput,
 ): Uint8Array {
-  const values: Record<string, BorshValue> = Object.fromEntries(
-    classifiedEvmOutputFields(schema).map((field): [string, BorshValue] => {
+  const values: Record<string, CompactValue> = Object.fromEntries(
+    classifiedEvmOutputFields(schema).map((field): [string, CompactValue] => {
       const value = output[field.name];
       if (value === undefined) {
         throw new Error(`respond output: missing value for '${field.name}'`);
@@ -422,9 +431,10 @@ function checkCanonicalReturnData(
  * execution returns nothing, a non-empty schema that it returns data.
  *
  * - Not a contract call (a plain transfer): there is no return data, so the
- *   schema must be empty and the output is EMPTY.
+ *   schema must be empty and the output is the two version bytes.
  * - A contract call whose trace carries no return data, or empty return
- *   data (`0x`): the schema must be empty and the output is EMPTY.
+ *   data (`0x`): the schema must be empty and the output is the two version
+ *   bytes.
  * - A contract call that returned data: the schema must be non-empty, and
  *   the output is the return data decoded by {@link deserializeEvmOutput}
  *   and serialised by {@link serializeRespondOutput}.
@@ -432,14 +442,13 @@ function checkCanonicalReturnData(
  * The schema's types are checked on every path, a plain transfer included,
  * so a request the MPC should have dropped never attests anything. A failed
  * or unviable execution is attested over an empty output instead, which
- * needs no call. An empty output under `executed` is therefore ordinary for
- * an empty schema: its settle circuit verifies at width 0 and must route on
- * the verified `outputKind`, never on the width.
+ * needs no call: a settle circuit routes on the verified `outputKind`, never
+ * on the width.
  *
  * @param schema - The request's outputDeserializationSchema (a request record's field satisfies this).
  * @param isContractCall - Whether the transaction is a contract call, as {@link isEvmContractCall} decides it.
  * @param trace - The transaction's traced return data (`NotTraced` for an untraced plain transfer).
- * @returns The respond bytes, unpadded, empty for an empty schema.
+ * @returns The respond bytes, the two version bytes alone for an empty schema.
  * @throws {Error} Exactly where the MPC refuses to attest an execution: a
  *   malformed schema or an unsupported output type, a contract call not
  *   traced, return data under an empty schema, no or empty return data
@@ -460,7 +469,7 @@ export function executedEvmRespondOutput(
         "respond output: a plain transfer returns nothing, but the output schema declares return values",
       );
     }
-    return new Uint8Array(0);
+    return serializeRespondOutput(schema, {});
   }
   if (trace.kind === EvmTraceOutputKind.NotTraced) {
     throw new Error("respond output: a contract call's output needs its trace");
@@ -475,7 +484,7 @@ export function executedEvmRespondOutput(
         "respond output: the contract call returned no data, but the output schema declares return values",
       );
     }
-    return new Uint8Array(0);
+    return serializeRespondOutput(schema, {});
   }
   if (!expectsOutput) {
     throw new Error(
@@ -786,7 +795,7 @@ function parseCanonicalSchema(bytes: Uint8Array): EvmSchemaField[] {
 /**
  * A Solidity identifier, the only form a field name takes. A name outside
  * this grammar can start with a digit, and a JavaScript object orders
- * integer-like keys first, which would move the derived Borsh struct's
+ * integer-like keys first, which would move the derived struct's
  * members out of schema order.
  */
 const SOLIDITY_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -803,7 +812,7 @@ const PROTOTYPE_ACCESSOR_NAME = "__proto__";
  * passes {@link checkSchemaFields}. Whether a type is in the attested subset
  * is decided later, by {@link classifyEvmOutputType}. An empty schema is
  * valid here: {@link deserializeEvmOutput} decodes nothing from it and
- * {@link executedEvmRespondOutput} attests an empty output.
+ * {@link executedEvmRespondOutput} attests the two version bytes.
  *
  * @param schema - The schema as canonical JSON text, NUL-padded bytes, or a field array.
  * @returns The schema's fields, type strings as written.
