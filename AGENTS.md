@@ -35,15 +35,18 @@ node-modules`). Its members live under `packages/`:
 - **`packages/integration-tests`** — everything that needs a running stack:
   the signet-caller e2e flows (generic, real-EVM and real-Tron) and their
   setup pipeline.
-- **`packages/midnight-serde-ts`**: `@sig-net/midnight-serde`, a thin wrapper
-  over native borsh-js schemas and values with optional zero padding.
-- **`packages/midnight-serde-conformance`**: private compiler-backed evidence
-  for the documented Compact-compatible Borsh subset. Its committed
-  `corpus/borsh-corpus.json` also drives the Rust wrapper tests.
+- **`packages/midnight-serde-ts`**: `@sig-net/midnight-serde`, Midnight's
+  Compact serialisation in TypeScript for a documented type subset: the bytes
+  `serialize<T, N>` writes, two version bytes and then the value, which
+  `deserialize<T, N>` reads unchanged. The attested output is these bytes.
+- **`packages/midnight-serde-conformance`**: private evidence that both serde
+  packages match compactc's own `serialize` and `deserialize`. Its committed
+  `corpus/compact-corpus.json` also drives the Rust crate's tests.
 - **`packages/midnight-serde-rs`**: `signet-midnight-serde`, an isolated Rust
-  crate using native Borsh types and derives. It has a committed Cargo.lock
-  and pinned rust-toolchain.toml. Rust tests replay the shared corpus without
-  Node or compactc. Rustfmt and `clippy -D warnings` apply to the crate.
+  crate writing and reading the same version bytes and values. It has a
+  committed Cargo.lock and pinned rust-toolchain.toml. Rust tests replay the
+  shared corpus without Node or compactc. Rustfmt and `clippy -D warnings`
+  apply to the crate.
 
 Example applications built on these packages (e.g. the ERC20 vault) live in
 `sig-net/midnight-examples`, consuming the published `@sig-net/*` packages
@@ -108,7 +111,10 @@ exception for that specific case.
   (`compactc 0.38.0-rc.1`) are fetched by EXACT URL in the CI/publish workflows,
   which set `0.38.0-rc.1` as the launcher default; the compile scripts call
   `compact compile` against that default, so locally you must pin the same default
-  (`compact update 0.38.0-rc.1`) or your `managed/` output will diverge. The
+  or your `managed/` output will diverge. Launcher 0.5.3 does not list
+  0.38.0-rc.1, so `compact update 0.38.0-rc.1` alone fails: unpack the release
+  zip into the launcher's `versions/` first, as the README's "Installing the
+  Compact compiler" recipe does. The
   launcher tag, the compiler URL, the SHA-256 checksums the workflows verify for
   the two downloads (installer script and compactc zip), the workflow cache
   keys, `COMPACTC_VERSION`, `RUNTIME_VERSION` and every platform hash in
@@ -117,7 +123,7 @@ exception for that specific case.
   `docker-compose.yaml`, the minocrab rev and `midnight-*` crate versions
   in `packages/signet-responder/minocrab/Cargo.toml` (and its
   `artifacts.sha256`, which a new compactc's `zkir-v3` can move), and the
-  README's Prerequisites and Matched set tables are a MATCHED SET — bump them together in one change
+  README's Prerequisites and Matched set tables and its compiler install recipe are a MATCHED SET — bump them together in one change
   (recompute each checksum from a fresh download of the new URL). This trigger
   is bidirectional: a request to "update the compact version" AND a request to
   edit a version in the README's tables both mean updating every one of these
