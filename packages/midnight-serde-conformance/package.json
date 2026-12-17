@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Compiler-backed evidence for the documented Compact-compatible Borsh subset.",
+  "description": "Compiler-backed evidence that the serde packages write and read compactc's serialisation for their documented subset.",
   "exports": {
     ".": "./src/index.ts"
   },

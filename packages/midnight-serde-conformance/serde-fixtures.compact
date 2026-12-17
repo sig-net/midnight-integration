@@ -19,3 +19,7 @@ export pure circuit deU12(bytes: Bytes<4>): Uint<12> { return deserialize<Uint<1
 export pure circuit deBool(bytes: Bytes<3>): Boolean { return deserialize<Boolean, 3>(bytes); }
 export pure circuit serNone(): Bytes<11> { return serialize<Maybe<Uint<64>>, 11>(none<Uint<64>>()); }
 export pure circuit serEmpty(): Bytes<3> { return serialize<[Bytes<0>, Uint<8>], 3>([Bytes [], 90]); }
+export pure circuit serPaddedResult(value: Result): Bytes<32> { return serialize<Result, 32>(value); }
+export pure circuit deStatus(bytes: Bytes<3>): Status { return deserialize<Status, 3>(bytes); }
+export pure circuit serNoFields(): Bytes<2> { return serialize<[], 2>([]); }
+export pure circuit deNoFields(bytes: Bytes<2>): [] { return deserialize<[], 2>(bytes); }

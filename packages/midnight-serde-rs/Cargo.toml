@@ -2,7 +2,7 @@
 name = "signet-midnight-serde"
 version = "0.28.0-rc.0"
 edition = "2024"
-description = "Native Borsh serialisation with optional zero padding for Midnight callers."
+description = "Midnight Compact serialisation with optional zero padding for a documented type subset."
 repository = "https://github.com/sig-net/midnight-integration"
 license = "MIT"
 exclude = ["tests/"]
