@@ -1,16 +1,18 @@
-import type { BorshValue, Schema } from "@sig-net/midnight-serde";
+import type { CompactValue, Schema } from "@sig-net/midnight-serde";
 
 import { pureCircuits } from "../managed/contract/index.js";
 
-/** A native Borsh value paired with independently compiled Compact bytes. */
+/** A value of the supported subset paired with the bytes the compiled `serialize<T, N>` writes for it. */
 export interface CompatibilityCase {
   name: string;
   schema: Schema;
-  value: BorshValue;
+  value: CompactValue;
+  /** The `N` of the fixture's `serialize<T, N>` when it pads past the value. */
+  length?: number;
   bytes: Uint8Array;
 }
 
-/** Native Borsh types with byte-compatible Compact fixtures. */
+/** One case per type of the supported subset, each checked against its compiled fixture. */
 export const CASES: CompatibilityCase[] = [
   ...[0n, 1n, (1n << 128n) - 1n].map((amount) => ({
     name: "result",
@@ -68,5 +70,18 @@ export const CASES: CompatibilityCase[] = [
     },
     value: { Done: {} },
     bytes: pureCircuits.serStatus(2),
+  },
+  {
+    name: "no-fields",
+    schema: { struct: {} },
+    value: {},
+    bytes: pureCircuits.serNoFields(),
+  },
+  {
+    name: "result-padded",
+    schema: { struct: { ok: "bool", amount: "u128" } },
+    value: { ok: true, amount: 4242n },
+    length: 32,
+    bytes: pureCircuits.serPaddedResult({ ok: true, amount: 4242n }),
   },
 ];

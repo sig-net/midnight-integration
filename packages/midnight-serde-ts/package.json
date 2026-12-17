@@ -7,7 +7,7 @@
     "directory": "packages/midnight-serde-ts"
   },
   "type": "module",
-  "description": "Native Borsh serialisation with optional zero padding for Midnight callers.",
+  "description": "Midnight Compact serialisation with optional zero padding for a documented type subset.",
   "//exports": "Local dev consumes raw TS source. `publishConfig.exports` below swaps this to the emitted ./dist at publish time, so npm consumers get JS + .d.ts while the monorepo keeps resolving to src.",
   "exports": {
     ".": "./src/index.ts"

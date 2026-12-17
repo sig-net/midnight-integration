@@ -2,46 +2,53 @@ import { deserialize, type Schema, serialize } from "borsh";
 
 export type { Schema } from "borsh";
 
-/** Values accepted by the native Borsh decoder and encoder. */
-export type BorshValue = ReturnType<typeof deserialize>;
+/** Major and minor serialisation version that compactc 0.38 writes for every type of the supported subset. */
+const VERSION_BYTES = Uint8Array.of(0, 0);
+
+/** A value of the supported subset, in the representation `Schema` describes. */
+export type CompactValue = ReturnType<typeof deserialize>;
 
 /**
- * Encode a value using borsh-js, optionally extending the output with zero padding.
+ * Serialise a value as Compact's `serialize<T, N>` does: the two version bytes, the value, then zeros up to `length`.
  *
- * @param schema - Native borsh-js schema.
- * @param value - Value in the representation required by borsh-js.
- * @param length - Optional total output length.
- * @returns Borsh bytes with optional trailing zeros.
- * @throws {Error} If Borsh rejects the input or the requested length is invalid or too small.
+ * @param schema - Schema of the value's type.
+ * @param value - Value in the representation the schema describes.
+ * @param length - Optional total output length, the `N` of `serialize<T, N>`, version bytes included.
+ * @returns The serialised bytes.
+ * @throws {Error} If the value does not fit the schema, or `length` is not an integer at least the serialised size.
  */
-export function compactSerialize(schema: Schema, value: BorshValue, length?: number): Uint8Array {
-  const bytes = serialize(schema, value);
-  if (length === undefined) return bytes;
-  if (!Number.isSafeInteger(length) || length < bytes.length) {
+export function compactSerialize(schema: Schema, value: CompactValue, length?: number): Uint8Array {
+  const raw = serialize(schema, value);
+  const size = VERSION_BYTES.length + raw.length;
+  const total = length ?? size;
+  if (!Number.isSafeInteger(total) || total < size) {
     throw new RangeError(
-      "Output length must be an integer at least as large as the Borsh encoding",
+      "Output length must be an integer at least the version bytes plus the value",
     );
   }
-  const padded = new Uint8Array(length);
-  padded.set(bytes);
-  return padded;
+  const bytes = new Uint8Array(total);
+  bytes.set(VERSION_BYTES);
+  bytes.set(raw, VERSION_BYTES.length);
+  return bytes;
 }
 
 /**
- * Decode using borsh-js, ignoring trailing padding and rejecting any encoding
- * borsh-js would not produce itself, such as a Boolean byte other than 0 or 1,
- * which the compiled Compact deserialize also rejects.
+ * Deserialise a value as Compact's `deserialize<T, N>` does, ignoring the bytes after it.
  *
- * @param schema - Native borsh-js schema.
- * @param bytes - Borsh bytes, optionally followed by padding.
- * @returns The value returned by borsh-js.
- * @throws {Error} If Borsh rejects the schema or bytes, or the bytes are not the canonical encoding of the value they decode to.
+ * @param schema - Schema of the value's type.
+ * @param bytes - Serialised bytes, optionally followed by padding.
+ * @returns The decoded value.
+ * @throws {Error} If the version bytes are not 0.0, the bytes are too short, a Boolean byte exceeds 1 or an enum ordinal exceeds the last variant.
  */
-export function compactDeserialize(schema: Schema, bytes: Uint8Array): BorshValue {
-  const value = deserialize(schema, bytes);
+export function compactDeserialize(schema: Schema, bytes: Uint8Array): CompactValue {
+  if (bytes[0] !== VERSION_BYTES[0] || bytes[1] !== VERSION_BYTES[1]) {
+    throw new Error("Serialisation version mismatch, expected 0.0");
+  }
+  const raw = bytes.slice(VERSION_BYTES.length);
+  const value = deserialize(schema, raw);
   const canonical = serialize(schema, value);
-  if (!canonical.every((byte, index) => byte === bytes[index])) {
-    throw new Error("Bytes are not the canonical Borsh encoding of the value they decode to");
+  if (!canonical.every((byte, index) => byte === raw[index])) {
+    throw new Error("Bytes are not the canonical encoding of the value they decode to");
   }
   return value;
 }
