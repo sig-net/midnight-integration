@@ -82,6 +82,18 @@ describe("transferNight fee retries", () => {
     await vi.advanceTimersByTimeAsync(15_000);
     await result;
     expect(facade.transferTransaction).toHaveBeenCalledOnce();
+    expect(facade.transferTransaction.mock.calls.at(0)?.[0]).toEqual([
+      {
+        type: "unshielded",
+        outputs: [
+          {
+            type: ledger.nativeToken().raw,
+            receiverAddress: MidnightBech32m.parse(address).decode(UnshieldedAddress, "undeployed"),
+            amount: 124_999_999_999_998n,
+          },
+        ],
+      },
+    ]);
     expect(facade.transferTransaction.mock.calls.at(0)?.[1].payFees).toBe(false);
     expect(facade.transferTransaction.mock.calls.at(0)?.[1].ttl).toEqual(expiry);
     expect(facade.balanceUnprovenTransaction).toHaveBeenCalledTimes(2);
@@ -196,6 +208,62 @@ describe("transferNightOutputs", () => {
     );
     expect(facade.signRecipe).toHaveBeenCalledOnce();
     expect(facade.submitTransaction).toHaveBeenCalledOnce();
+  });
+
+  it("waits for a named DUST shortfall, then balances the same transfer again", async () => {
+    const { keys, address, state, transfer, facade, wallet } = setupTransfer();
+    facade.balanceUnprovenTransaction.mockRejectedValueOnce(
+      new Error("Insufficient generated dust to cover the fee (have 1, need 5)"),
+    );
+    await transferNightOutputs(
+      wallet,
+      keys,
+      state,
+      [{ toUnshieldedAddress: address, amount: 7n }],
+      "undeployed",
+    );
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining("DUST the fee needs, waiting for the rest to generate"),
+    );
+    expect(facade.waitForSyncedState).toHaveBeenCalledOnce();
+    expect(facade.transferTransaction).toHaveBeenCalledOnce();
+    expect(facade.balanceUnprovenTransaction).toHaveBeenCalledTimes(2);
+    for (const [transaction] of facade.balanceUnprovenTransaction.mock.calls) {
+      expect(transaction).toBe(transfer.transaction);
+    }
+    expect(facade.revert).not.toHaveBeenCalled();
+    expect(facade.submitTransaction).toHaveBeenCalledOnce();
+  });
+
+  it("releases NIGHT when a named shortfall never generates within what is left of the window", async () => {
+    const { keys, address, state, transfer, facade, wallet } = setupTransfer();
+    const noDust: Partial<FacadeState["dust"]> = { balance: () => 0n };
+    const dustless: Partial<FacadeState> = {
+      unshielded: state.unshielded,
+      dust: noDust as FacadeState["dust"],
+    };
+    facade.waitForSyncedState.mockResolvedValue(dustless as FacadeState);
+    // The refusal arrives 2 minutes into the 6-minute retry window.
+    facade.balanceUnprovenTransaction.mockImplementationOnce(() => {
+      vi.advanceTimersByTime(2 * 60 * 1000);
+      return Promise.reject(
+        new Error("Insufficient generated dust to cover the fee (have 1, need 5)"),
+      );
+    });
+    await Promise.all([
+      expect(
+        transferNightOutputs(
+          wallet,
+          keys,
+          state,
+          [{ toUnshieldedAddress: address, amount: 7n }],
+          "undeployed",
+        ),
+      ).rejects.toThrow("after 240000 ms"),
+      vi.advanceTimersByTimeAsync(5 * 60 * 1000),
+    ]);
+    expect(facade.revert).toHaveBeenCalledExactlyOnceWith(transfer);
+    expect(facade.submitTransaction).not.toHaveBeenCalled();
   });
 
   it("refuses an empty list before reserving any NIGHT", async () => {
