@@ -1,5 +1,6 @@
 import * as ledger from "@midnightntwrk/ledger-v9";
 import { ProtocolVersion, WalletTransaction } from "@midnightntwrk/wallet-sdk-abstractions";
+import { MidnightBech32m, UnshieldedAddress } from "@midnightntwrk/wallet-sdk-address-format";
 import { WalletError } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
 import type { UnprovenTransactionRecipe } from "@midnightntwrk/wallet-sdk-facade";
 import { Effect } from "effect";
@@ -10,6 +11,7 @@ import {
   deriveAddresses,
   type FacadeState,
   transferNight,
+  transferNightOutputs,
   type WalletFacade,
 } from "../src/plumbing/wallet.ts";
 
@@ -137,5 +139,70 @@ describe("transferNight fee retries", () => {
     expect(facade.revert).toHaveBeenCalledExactlyOnceWith(transfer);
     expect(facade.signRecipe).not.toHaveBeenCalled();
     expect(facade.submitTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("transferNightOutputs", () => {
+  it("pays every output from one transfer, balanced, signed and submitted once", async () => {
+    const { keys, address, state, transfer, facade, wallet } = setupTransfer();
+    const secondAddress = deriveAddresses(
+      deriveAccountKeys("02".repeat(32), "undeployed"),
+      "undeployed",
+    ).unshielded;
+    // The transfer and its balancing expire 30 minutes after the call.
+    const expiry = new Date(Date.now() + 30 * 60 * 1000);
+    await transferNightOutputs(
+      wallet,
+      keys,
+      state,
+      [
+        { toUnshieldedAddress: address, amount: 7n },
+        { toUnshieldedAddress: secondAddress, amount: 11n },
+      ],
+      "undeployed",
+    );
+    expect(facade.transferTransaction).toHaveBeenCalledExactlyOnceWith(
+      [
+        {
+          type: "unshielded",
+          outputs: [
+            {
+              type: ledger.nativeToken().raw,
+              receiverAddress: MidnightBech32m.parse(address).decode(
+                UnshieldedAddress,
+                "undeployed",
+              ),
+              amount: 7n,
+            },
+            {
+              type: ledger.nativeToken().raw,
+              receiverAddress: MidnightBech32m.parse(secondAddress).decode(
+                UnshieldedAddress,
+                "undeployed",
+              ),
+              amount: 11n,
+            },
+          ],
+        },
+      ],
+      { ttl: expiry, payFees: false },
+    );
+    expect(facade.balanceUnprovenTransaction).toHaveBeenCalledExactlyOnceWith(
+      transfer.transaction,
+      {
+        ttl: expiry,
+        tokenKindsToBalance: ["dust"],
+      },
+    );
+    expect(facade.signRecipe).toHaveBeenCalledOnce();
+    expect(facade.submitTransaction).toHaveBeenCalledOnce();
+  });
+
+  it("refuses an empty list before reserving any NIGHT", async () => {
+    const { keys, state, facade, wallet } = setupTransfer();
+    await expect(transferNightOutputs(wallet, keys, state, [], "undeployed")).rejects.toThrow(
+      "a NIGHT transfer needs at least one output",
+    );
+    expect(facade.transferTransaction).not.toHaveBeenCalled();
   });
 });
