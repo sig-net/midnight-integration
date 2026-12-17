@@ -33,9 +33,10 @@ export {
 // the TS twin in ecdsa-attestation.ts against the compiled circuits at
 // widths of a serialised output: 0 is the empty output of a failed or
 // unviable execution, 2 the version bytes alone of an executed call that
-// returns nothing, 3 a Boolean, 4 a Boolean with a trailing zero byte, 34 a
-// Bytes<32> and 102 a Bytes<100>. Client contracts instantiate the generic
-// circuits at their own width.
+// returns nothing, 3 a Boolean, 4 a Boolean with a trailing zero byte, 32 the
+// output of the vector shared with sig-net/mpc, 34 a Bytes<32> and 102 a
+// Bytes<100>. Client contracts instantiate the generic circuits at their own
+// width.
 
 export pure circuit calculateAttestedOutputHash0(
   serializedOutput: Bytes<0>
@@ -59,6 +60,12 @@ export pure circuit calculateAttestedOutputHash4(
   serializedOutput: Bytes<4>
 ): Bytes<32> {
   return calculateAttestedOutputHashV1<4>(serializedOutput);
+}
+
+export pure circuit calculateAttestedOutputHash32(
+  serializedOutput: Bytes<32>
+): Bytes<32> {
+  return calculateAttestedOutputHashV1<32>(serializedOutput);
 }
 
 export pure circuit calculateAttestedOutputHash34(
