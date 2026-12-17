@@ -372,8 +372,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller Tron e2e", ()
         }
         expect(
           expectedOutput,
-          "isEven(6) returns true, one byte 0x01; a failure carries no output",
-        ).toEqual(leg.outcome === OutputKind.executed ? Uint8Array.of(1) : EMPTY_OUTPUT);
+          "isEven(6) returns true, the version bytes then 0x01, and a failure carries no output",
+        ).toEqual(leg.outcome === OutputKind.executed ? Uint8Array.of(0, 0, 1) : EMPTY_OUTPUT);
         const rpc = tronRpcUrl(env);
         const reader = session.responseReader(TRON_REQUESTS_INDEX_FIELD);
         const mpcResponseKey = parseSecp256k1PublicKey(requireEnv("MPC_RESPONSE_KEY"));

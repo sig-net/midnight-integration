@@ -67,10 +67,11 @@ and three flow files:
   exactly those bytes, picks the attestation that verifies over them, and
   verifies it in-circuit. Every outcome kind reaches settlement:
   - `executed`: `isEven` and `checkAndDouble` mine and return data, settled
-    by the verify circuit of the width their output schema derives (1 and
-    33 bytes). `checkAndDouble`'s verify deserialises the output in-circuit,
-    narrows the attested uint256 to `Uint<128>` with `checkedTruncationU128`,
-    and the suite checks the amount it recorded on the ledger.
+    by the verify circuit of the width their output schema derives (3 and
+    35 bytes, the two version bytes included). `checkAndDouble`'s verify
+    deserialises the output in-circuit, narrows the attested uint256 to
+    `Uint<128>` with `checkedTruncationU128`, and the suite checks the
+    amount it recorded on the ledger.
   - `failed`: `revertIf(true)` mines reverted (status 0). The fakenet
     attests it over an EMPTY output and the suite settles it with the
     caller's width-0 `verifyFailureResponse`, checking the recorded verdict.
@@ -93,10 +94,11 @@ and three flow files:
   `getSignedTronTransaction` attaches the verified signature and the suite
   broadcasts the result through `/wallet/broadcasthex`. The fakenet reads
   the solidified receipt and attests the verdict. An execution is attested
-  over the receipt's `contractResult` decoded with the bool schema (one
-  byte). The suite rebuilds that byte from the same receipt with
-  `evmTraceOutputFromTronReceipt` and `executedEvmRespondOutput`.
-  `verifyTronResponse` settles an execution at width 1 and
+  over the receipt's `contractResult` decoded with the bool schema (three
+  bytes: the two version bytes, then the bool). The suite rebuilds those
+  bytes from the same receipt with `evmTraceOutputFromTronReceipt` and
+  `executedEvmRespondOutput`.
+  `verifyTronResponse` settles an execution at width 3 and
   `verifyTronFailureResponse` a failure at width 0; both record the verdict
   in `tronVerdicts`. One leg per outcome kind:
   - `executed`: `isEven(6)` returns true, attested at its receipt's block.

@@ -599,12 +599,13 @@ describe("EVM target submit circuits round-trip", () => {
 const IMPOSTER_SECRET = bytes(32, 0x43);
 const IMPOSTER_PUBLIC = secp256k1PublicKeyOf(IMPOSTER_SECRET);
 
-// The attested output of the single-bool output schema: the MPC serialises
-// the decoded bool as one Borsh byte, which verifyResponse reads back as
-// BoolResponse in-circuit. Hand-written so the fixture is independent of the
-// SDK's encoder; the lockstep test below pins the SDK to these bytes.
-const OUTPUT_SUCCESS = Uint8Array.of(1);
-const OUTPUT_FAILURE = Uint8Array.of(0);
+// The attested output of the single-bool output schema: Midnight's
+// serialisation of BoolResponse, the two version bytes then the bool, which
+// verifyResponse passes unchanged to deserialize. Hand-written so the fixture
+// is independent of the SDK's encoder, and the lockstep test below pins the
+// SDK to these bytes.
+const OUTPUT_SUCCESS = Uint8Array.of(0, 0, 1);
+const OUTPUT_FAILURE = Uint8Array.of(0, 0, 0);
 
 /** The target-chain block height every attestation below claims. */
 const BLOCK_HEIGHT = 21_000_000n;
@@ -677,13 +678,13 @@ describe("verifyResponse", () => {
   });
 
   it("rejects an attestation over the output with a trailing zero, which hashes alike", async () => {
-    // [1, 0] and [1] share an output hash: the signed width tells them apart.
+    // [0, 0, 1, 0] and [0, 0, 1] share an output hash: the signed width tells them apart.
     const { contract, ctx, requestId } = await requestSubmitted();
     const response = respond(
       MPC_RESPONSE_SECRET,
       requestId,
       OutputKind.executed,
-      Uint8Array.of(1, 0),
+      Uint8Array.of(0, 0, 1, 0),
     );
     await expect(contract.circuits.verifyResponse(ctx, response, OUTPUT_SUCCESS)).rejects.toThrow(
       /Invalid attestation or output/,
@@ -741,7 +742,7 @@ describe("verifyResponse", () => {
     "rejects an honestly signed attestation under kind %s: settlement routes on the verified kind",
     async (outputKind) => {
       const { contract, ctx, requestId } = await requestSubmitted();
-      // Signed by the genuine key over a 1-byte output under a failure
+      // Signed by the genuine key over a 3-byte output under a failure
       // kind (a protocol violation the signature alone would accept): the
       // kind gate refuses to treat it as return data.
       const event = respond(MPC_RESPONSE_SECRET, requestId, outputKind, OUTPUT_SUCCESS);
@@ -753,11 +754,20 @@ describe("verifyResponse", () => {
 
   it("rejects a non-canonical Boolean byte in the compiled deserialize", async () => {
     const { contract, ctx, requestId } = await requestSubmitted();
-    // Raw on purpose: a Borsh bool encoder never produces this byte.
-    const nonCanonical = Uint8Array.from([2]);
+    // Raw on purpose: serialize never writes this Boolean byte.
+    const nonCanonical = Uint8Array.of(0, 0, 2);
     const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, nonCanonical);
     await expect(contract.circuits.verifyResponse(ctx, event, nonCanonical)).rejects.toThrow(
-      /2 is greater than 1/,
+      /expected Boolean/,
+    );
+  });
+
+  it("rejects version bytes other than 0.0 in the compiled deserialize", async () => {
+    const { contract, ctx, requestId } = await requestSubmitted();
+    const otherVersion = Uint8Array.of(1, 0, 1);
+    const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, otherVersion);
+    await expect(contract.circuits.verifyResponse(ctx, event, otherVersion)).rejects.toThrow(
+      /deserialization version mismatch/,
     );
   });
 
@@ -797,13 +807,13 @@ describe("verifyResponse", () => {
 
 describe("verifyCheckAndDoubleResponse", () => {
   /**
-   * The attested output of the bool + uint256 output schema: one Borsh bool
-   * byte, then the uint256 carried whole as 32 little-endian bytes (the ABI
-   * word reversed), 33 bytes in all. Hand-written so the fixture is
-   * independent of the SDK's encoder.
+   * The attested output of the bool + uint256 output schema: the two version
+   * bytes, the bool byte, then the uint256 carried whole as 32 little-endian
+   * bytes (the ABI word reversed), 35 bytes in all. Hand-written so the
+   * fixture is independent of the SDK's encoder.
    */
   const checkAndDoubleOutput = (success: boolean, amount: bigint): Uint8Array =>
-    Uint8Array.from([success ? 1 : 0, ...bigintToBytes32BE(amount).reverse()]);
+    Uint8Array.from([0, 0, success ? 1 : 0, ...bigintToBytes32BE(amount).reverse()]);
 
   const OUTPUT_BOOL_UINT = checkAndDoubleOutput(true, 12n);
   // checkAndDouble(0): the call executed and reported success=false.
@@ -836,7 +846,7 @@ describe("verifyCheckAndDoubleResponse", () => {
     ).toEqual(OUTPUT_BOOL_UINT);
   });
 
-  it("a genuine 33-byte response verifies, consumes the request and records the amount", async () => {
+  it("a genuine 35-byte response verifies, consumes the request and records the amount", async () => {
     const { contract, ctx, requestId } = await checkAndDoubleSubmitted();
     const next = (
       await contract.circuits.verifyCheckAndDoubleResponse(
@@ -917,16 +927,16 @@ describe("verifyCheckAndDoubleResponse", () => {
     const { contract, ctx, requestId } = await checkAndDoubleSubmitted();
     const response = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_BOOL_UINT);
     const tampered = Uint8Array.from(OUTPUT_BOOL_UINT);
-    tampered[32] = 13;
+    tampered[34] = 13;
     await expect(
       contract.circuits.verifyCheckAndDoubleResponse(ctx, response, tampered),
     ).rejects.toThrow(/Invalid attestation or output/);
   });
 
-  it("rejects a cross-width replay: a 1-byte-output attestation cannot verify at width 33", async () => {
+  it("rejects a cross-width replay: a 3-byte-output attestation cannot verify at width 35", async () => {
     // The digest commits to the output's exact width, so an attestation
-    // over the 1-byte bool payload can never match a 33-byte presentation,
-    // even with the honest first byte and zero padding.
+    // over the 3-byte bool payload can never match a 35-byte presentation,
+    // even with the honest first bytes and zero padding.
     const { contract, ctx, requestId } = await checkAndDoubleSubmitted();
     const boolOnlyResponse = respond(
       MPC_RESPONSE_SECRET,
@@ -934,8 +944,8 @@ describe("verifyCheckAndDoubleResponse", () => {
       OutputKind.executed,
       OUTPUT_SUCCESS,
     );
-    const paddedOutput = new Uint8Array(33);
-    paddedOutput.set(OUTPUT_SUCCESS.subarray(0, 1), 0);
+    const paddedOutput = new Uint8Array(35);
+    paddedOutput.set(OUTPUT_SUCCESS, 0);
     await expect(
       contract.circuits.verifyCheckAndDoubleResponse(ctx, boolOnlyResponse, paddedOutput),
     ).rejects.toThrow(/Invalid attestation or output/);
@@ -1023,8 +1033,7 @@ describe("verifyFailureResponse", () => {
 
   it("rejects an honestly signed EXECUTED attestation over an empty output", async () => {
     const { contract, ctx, requestId } = await requestSubmitted();
-    // An executed call with no return data verifies at width 0 too, but it
-    // is not a failure and must not settle as one.
+    // Verifies at width 0, but an executed attestation is not a failure and must not settle as one.
     const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_EMPTY);
     await expect(contract.circuits.verifyFailureResponse(ctx, event, OUTPUT_EMPTY)).rejects.toThrow(
       /Attestation is not a failure/,
@@ -1051,9 +1060,9 @@ describe("verifyFailureResponse", () => {
     ).rejects.toThrow(/Invalid attestation or output/);
   });
 
-  it("rejects a cross-width replay: a 1-byte-output attestation cannot verify at width 0", async () => {
+  it("rejects a cross-width replay: a 3-byte-output attestation cannot verify at width 0", async () => {
     const { contract, ctx, requestId } = await requestSubmitted();
-    // The digest commits to the output's length, so the 1-byte success
+    // The digest commits to the output's length, so the 3-byte success
     // attestation relabelled as a failure never matches the empty output.
     const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_SUCCESS);
     await expect(
@@ -1281,7 +1290,7 @@ describe("verifyTronResponse", () => {
     return { contract, ctx: next, requestId: requestIdBytes(onlyRequestId(index)) };
   };
 
-  it("a genuine executed attestation of true verifies at width 1, consumes the request and records the verdict", async () => {
+  it("a genuine executed attestation of true verifies at width 3, consumes the request and records the verdict", async () => {
     const { contract, ctx, requestId } = await tronRequestSubmitted();
     const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_SUCCESS);
 
@@ -1310,7 +1319,7 @@ describe("verifyTronResponse", () => {
   });
 
   it.each([OutputKind.failed, OutputKind.unviable])(
-    "rejects a genuine kind-%s attestation at width 1",
+    "rejects a genuine kind-%s attestation at width 3",
     async (outputKind) => {
       const { contract, ctx, requestId } = await tronRequestSubmitted();
       const event = respond(MPC_RESPONSE_SECRET, requestId, outputKind, OUTPUT_SUCCESS);
@@ -1352,7 +1361,7 @@ describe("verifyTronResponse", () => {
     );
   });
 
-  it("rejects a cross-width replay: a width-0 attestation cannot verify at width 1", async () => {
+  it("rejects a cross-width replay: a width-0 attestation cannot verify at width 3", async () => {
     const { contract, ctx, requestId } = await tronRequestSubmitted();
     const event = respond(MPC_RESPONSE_SECRET, requestId, OutputKind.executed, OUTPUT_EMPTY);
     await expect(contract.circuits.verifyTronResponse(ctx, event, OUTPUT_SUCCESS)).rejects.toThrow(

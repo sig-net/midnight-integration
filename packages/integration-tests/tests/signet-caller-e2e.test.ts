@@ -374,10 +374,10 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
       }
 
       // A successful remote execution's serialised output: the caller's
-      // output schema is a single bool, whose attested Borsh encoding is ONE
-      // byte (0x01 = true), exactly what the MPC posts for a succeeded call,
-      // attested at the block it executed in.
-      const serializedOutput = Uint8Array.from([1]);
+      // output schema is a single bool, whose attested serialisation is the
+      // two version bytes then 0x01 for true, exactly what the MPC posts for
+      // a succeeded call, attested at the block it executed in.
+      const serializedOutput = Uint8Array.of(0, 0, 1);
 
       const responseSecretKey = deriveMidnightResponseSecretKey(
         hexToBytes(stripHexPrefix(requireEnv("MPC_ROOT_KEY"))),
