@@ -10,11 +10,11 @@ import {
   CompiledContract,
   type Contract,
   ContractExecutable,
-} from "@midnight-ntwrk/compact-js/effect";
-import { ZKFileConfiguration } from "@midnight-ntwrk/compact-js-node/effect";
-import * as CoinPublicKey from "@midnight-ntwrk/platform-js/effect/CoinPublicKey";
-import * as Configuration from "@midnight-ntwrk/platform-js/effect/Configuration";
+} from "@midnightntwrk/compact-js/effect";
+import { ZKFileConfiguration } from "@midnightntwrk/compact-js-node/effect";
 import * as ledger from "@midnightntwrk/ledger-v9";
+import * as CoinPublicKey from "@midnightntwrk/platform-js/effect/CoinPublicKey";
+import * as Configuration from "@midnightntwrk/platform-js/effect/Configuration";
 import { Effect, Layer, Option, type Types } from "effect";
 
 import { envOrUndefined } from "./env.ts";

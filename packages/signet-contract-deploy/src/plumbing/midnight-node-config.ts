@@ -4,7 +4,7 @@
 import {
   type MidnightNetwork as PublicMidnightNetwork,
   networks,
-} from "@midnight-ntwrk/midnight-js/utils";
+} from "@midnightntwrk/midnight-js/utils";
 
 import { envOrUndefined } from "./env.ts";
 import { MidnightNetwork, NETWORK_IDS, type NetworkId } from "./network-id.ts";

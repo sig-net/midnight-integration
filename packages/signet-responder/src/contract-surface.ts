@@ -4,7 +4,7 @@
 // (Node fs vs browser fetch, LevelDB vs IndexedDB, WalletFacade vs a connector
 // API), so each consumer declares its own.
 
-import type { MidnightProviders } from "@midnight-ntwrk/midnight-js/types";
+import type { MidnightProviders } from "@midnightntwrk/midnight-js/types";
 
 import type { Contract } from "./managed/contract/index.js";
 import type { SignetResponderPrivateState } from "./witnesses.ts";

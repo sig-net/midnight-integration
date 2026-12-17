@@ -2,7 +2,7 @@
 // reader accepts, and the resolved ledger-tree path walk that finds a
 // contract's ledger fields in it.
 
-import type { StateValue } from "@midnight-ntwrk/compact-runtime";
+import type { StateValue } from "@midnightntwrk/compact-runtime-v1";
 
 /**
  * What the indexer / simulator hands us: a bare `StateValue`, or anything

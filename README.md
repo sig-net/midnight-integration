@@ -232,7 +232,7 @@ Set up your contract for integration with the Sig Network MPC's sign bidirection
    COMPACT_PATH=node_modules compact compile src/my-contract.compact src/managed/my-contract
    ```
 
-   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently `compact update 0.36.0`).
+   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently `compact update 0.38.0-rc.1`).
 
 3. Declare the required Sig Network protocol state in your ledger (plus recommended deployer identity and initialisation state). The event map can sit at ANY ledger field. Each notification call your contract makes passes the stored request's id beside a notification that carries the map's resolved ledger-tree path (see [The Request Map's Ledger-Tree Path](#the-request-maps-ledger-tree-path)), and the MPC looks the authenticated request up there by that id.
 
@@ -319,7 +319,7 @@ Steps 1 and 5 are circuits on your contract, and steps 2 to 4 are off-chain clie
 The off-chain steps share one `SignetRequestResponseReader` over your contract / Signet responder pair, and the expected signer of the requested transaction (the key the MPC derives for your contract and the request's path, see [Derived Keys](#derived-keys)):
 
 ```ts
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import {
    asciiPadded,
    bytesToHex,
@@ -848,7 +848,7 @@ Three end to end suites run against the local docker stack. The generic suite dr
    ```sh
    corepack enable
    yarn install
-   compact update 0.36.0        # Exact version required.
+   compact update 0.38.0-rc.1   # Exact version required.
                                 # A bare `compact update` installs the
                                 # latest stable, whatever it is.
    yarn compile
@@ -895,7 +895,7 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22.13 (24 recommended) | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node, and the repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.36.0 | `compact compile --version` → `0.36.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.36.0` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)) |
+| Compact toolchain | compiler 0.38.0-rc.1 | `compact compile --version` → `0.38.0-rc.1` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.38.0-rc.1` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)) |
 | Rust (via rustup) | pinned per crate in `rust-toolchain.toml` | `cargo --version` | [rustup.rs](https://rustup.rs); `yarn compile:zk` builds signet-responder's zk bundle with it |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop (plugin package on Linux) |
@@ -910,14 +910,14 @@ These versions move together. Bumping one alone produces a stack that compiles b
 
 | Component | Version | Pinned in |
 | ------- | ------ | ------ |
-| `@sig-net/*` npm packages | 0.27.0 | [`packages/*/package.json`](packages) |
+| `@sig-net/*` npm packages | 0.28.0-rc.0 | [`packages/*/package.json`](packages) |
 | fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.47.0` | [`docker-compose.yaml`](docker-compose.yaml) |
-| Compact compiler | 0.36.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
-| Midnight node | 2.1.101 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight indexer | 4.4.101 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight proof server | 9.0.1 | [`docker-compose.yaml`](docker-compose.yaml) |
-| `@midnightntwrk/ledger-v9` | 1.0.1 | [`package.json`](package.json) resolutions |
-| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.1, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
+| Compact compiler | 0.38.0-rc.1 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
+| Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) |
+| Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) |
+| Midnight proof server | 9.0.2 | [`docker-compose.yaml`](docker-compose.yaml) |
+| `@midnightntwrk/ledger-v9` | 1.0.2 | [`package.json`](package.json) resolutions |
+| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.2, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
 
 **NOTE:** each fakenet release names the `@sig-net` version it was built against ([`fakenet-v*` tags](https://github.com/sig-net/solana-signet-program/tags)). The real-EVM integration flow reads the responder's output cache simulation on port 3040 (mapped by [`docker-compose.yaml`](docker-compose.yaml)), the fakenet twin of the MPC's output storage bucket (see [Output Recovery and Serialisation](#output-recovery-and-serialisation)).
 

@@ -7,7 +7,7 @@
 // own — see this monorepo's signet-contract-deploy package for the Node
 // operator composition.
 
-import type { MidnightProviders } from "@midnight-ntwrk/midnight-js/types";
+import type { MidnightProviders } from "@midnightntwrk/midnight-js/types";
 
 import type { Contract } from "./managed/contract/index.js";
 import type { SignetSignerPrivateState } from "./witnesses.ts";

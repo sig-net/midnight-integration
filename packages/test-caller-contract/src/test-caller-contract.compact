@@ -442,7 +442,7 @@ struct BoolResponse {
 // verifyFailureResponse.
 export circuit verifyResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<1>
+  serializedOutput: Bytes<3>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -452,7 +452,7 @@ export circuit verifyResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<1>(
+    verifyRespondBidirectionalEventV1<3>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -467,7 +467,7 @@ export circuit verifyResponse(
   // The output matched the width and hash the signature covers, so the
   // attested bytes can now be unpacked and acted on: deserialize is the
   // compiled builtin, the true inverse of the MPC's off-chain packing.
-  const response = deserialize<BoolResponse, 1>(serializedOutput);
+  const response = deserialize<BoolResponse, 3>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
 
   assert(signBidirectionalEventMap.member(disclosedRequestId), "Request not found");
@@ -491,7 +491,7 @@ struct CheckAndDoubleResponse {
 // circuits cannot be generic over the output width.
 export circuit verifyCheckAndDoubleResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<33>
+  serializedOutput: Bytes<35>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -501,7 +501,7 @@ export circuit verifyCheckAndDoubleResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<33>(
+    verifyRespondBidirectionalEventV1<35>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -513,7 +513,7 @@ export circuit verifyCheckAndDoubleResponse(
     "Attestation is not an execution"
   );
 
-  const response = deserialize<CheckAndDoubleResponse, 33>(serializedOutput);
+  const response = deserialize<CheckAndDoubleResponse, 35>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
   const amount = checkedTruncationU128(response.amount);
 
@@ -583,7 +583,7 @@ export circuit submitTronRevertIfRequest(
 
 export circuit verifyTronResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<1>
+  serializedOutput: Bytes<3>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -593,7 +593,7 @@ export circuit verifyTronResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<1>(
+    verifyRespondBidirectionalEventV1<3>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -605,7 +605,7 @@ export circuit verifyTronResponse(
     "Attestation is not an execution"
   );
 
-  const response = deserialize<BoolResponse, 1>(serializedOutput);
+  const response = deserialize<BoolResponse, 3>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
 
   assert(tronSignBidirectionalEventMap.member(disclosedRequestId), "Request not found");

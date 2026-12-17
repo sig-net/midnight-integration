@@ -1,5 +1,5 @@
 // Simulator-level unit tests: the contract runs entirely in-process via
-// @midnight-ntwrk/compact-runtime (no network, no proving). Every circuit
+// @midnightntwrk/compact-runtime-v1 (no network, no proving). Every circuit
 // emits one named Misc event with a packed payload, nothing is verified in
 // circuit, and verification is deliberately the reader's job. The tests pin
 // exactly that: each circuit's emit lands as one event, garbage lands too,
@@ -12,7 +12,7 @@ import {
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import {
   decodeRespondBidirectionalEventPayload,
   decodeSignatureRespondedEventPayload,

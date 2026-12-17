@@ -15,9 +15,9 @@ import {
   type Ledger as CallerLedger,
   ledger as callerContractLedger,
 } from "@midnight-integration/test-caller-contract";
-import { ContractState } from "@midnight-ntwrk/compact-runtime";
-import { findDeployedContract, type FoundContract } from "@midnight-ntwrk/midnight-js/contracts";
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { ContractState } from "@midnightntwrk/compact-runtime-v1";
+import { findDeployedContract, type FoundContract } from "@midnightntwrk/midnight-js/contracts";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import {
   hexToBytes,
   type RequestIdHex,

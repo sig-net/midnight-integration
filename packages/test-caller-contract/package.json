@@ -17,15 +17,15 @@
   },
   "dependencies": {
     "@midnight-integration/lib": "*",
-    "@midnight-ntwrk/midnight-js": "5.0.0",
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0",
-    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0",
-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0",
+    "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.1-0-pre.51c6c647",
     "@sig-net/midnight": "workspace:*",
     "@sig-net/midnight-contract-deploy": "workspace:*"
   },
   "devDependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnightntwrk/compact-runtime-v1": "0.23.0",
     "@types/node": "^26.1.0",
     "@vitest/coverage-v8": "^5.0.0",
     "tsx": "^4.23.0",

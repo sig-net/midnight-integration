@@ -11,8 +11,8 @@ import {
   ContractState,
   StateMap,
   StateValue,
-} from "@midnight-ntwrk/compact-runtime";
-import { SerializedContractState } from "@midnight-ntwrk/midnight-js-types";
+} from "@midnightntwrk/compact-runtime-v1";
+import { SerializedContractState } from "@midnightntwrk/midnight-js-types";
 import { computeAddress, SigningKey } from "ethers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -20,7 +20,6 @@ updates:
     ignore:
       # Matched sets of these deps are bumped deliberately in lockstep by the Signet Team.
       # Alerts still fire, PRs are suppressed.
-      - dependency-name: "@midnight-ntwrk/*"
       - dependency-name: "@midnightntwrk/*"
       - dependency-name: "@sig-net/*"
   # github-actions: version updates for the actions used in workflow

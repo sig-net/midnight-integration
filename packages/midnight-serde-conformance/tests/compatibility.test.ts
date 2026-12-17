@@ -9,7 +9,7 @@ import { fixtureIdentity } from "../src/toolchain.ts";
 
 describe("Borsh and compiled Compact compatibility", () => {
   it("verifies the compiler identity and a non-empty corpus", () => {
-    expect(fixtureIdentity().release).toBe("0.36.0");
+    expect(fixtureIdentity().release).toBe("0.38.0-rc.1");
     expect(CASES.length).toBeGreaterThan(0);
   });
   it.each(CASES)("$name", ({ schema, value, bytes }) => {

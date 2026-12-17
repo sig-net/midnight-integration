@@ -8,7 +8,7 @@
 
 import { createServer, type Server } from "node:http";
 
-import { CompactTypeBytes, type LogEvent } from "@midnight-ntwrk/compact-runtime";
+import { CompactTypeBytes, type LogEvent } from "@midnightntwrk/compact-runtime-v1";
 import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
 
 import {

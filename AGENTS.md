@@ -105,15 +105,15 @@ exception for that specific case.
   is not deprecated (from the `yarn npm info` above), and after install
   `yarn npm audit` reports no new advisory. The compact toolchain is likewise
   PINNED, not floating: the launcher (`compact-v0.5.3`) and the compiler
-  (`compactc 0.36.0`) are fetched by EXACT URL in the CI/publish workflows,
-  which set `0.36.0` as the launcher default; the compile scripts call
+  (`compactc 0.38.0-rc.1`) are fetched by EXACT URL in the CI/publish workflows,
+  which set `0.38.0-rc.1` as the launcher default; the compile scripts call
   `compact compile` against that default, so locally you must pin the same default
-  (`compact update 0.36.0`) or your `managed/` output will diverge. The
+  (`compact update 0.38.0-rc.1`) or your `managed/` output will diverge. The
   launcher tag, the compiler URL, the SHA-256 checksums the workflows verify for
   the two downloads (installer script and compactc zip), the workflow cache
   keys, `COMPACTC_VERSION`, `RUNTIME_VERSION` and every platform hash in
   `COMPILER_BUILDS` in `packages/midnight-serde-conformance/src/toolchain.ts`,
-  the npm `@midnightntwrk/*` and `@midnight-ntwrk/*` stack, the image tags in
+  the npm `@midnightntwrk/*` stack, the image tags in
   `docker-compose.yaml`, the minocrab rev and `midnight-*` crate versions
   in `packages/signet-responder/minocrab/Cargo.toml` (and its
   `artifacts.sha256`, which a new compactc's `zkir-v3` can move), and the
@@ -124,7 +124,7 @@ exception for that specific case.
   sites, so enumerate them before finishing either kind of change. Corollary:
   a dependency shared by two members MUST resolve to the same version in every member
   — bump it everywhere in the same change and `yarn install` from the root. A single
-  shared version is what keeps the WASM-backed `@midnight-ntwrk/*` packages
+  shared version is what keeps the WASM-backed `@midnightntwrk/*` packages
   resolving to one instance; divergence causes dual-instance "expected instance
   of…" bugs.
 - **NEVER emit JavaScript.** Packages export TypeScript source
@@ -211,7 +211,7 @@ exception for that specific case.
   config/wallet/provider/logging code between packages — per-package copies drift
   apart and are a defect, not a shortcut.
 - **Unit tests are simulator-only.** A contract package's `tests/` run entirely
-  in-process via `@midnight-ntwrk/compact-runtime` — no network, no docker, no
+  in-process via `@midnightntwrk/compact-runtime-v1` — no network, no docker, no
   proof server. Anything that needs a running stack belongs in
   `packages/integration-tests`, nowhere else.
 - **Tests must read at a glance — table-driven over helper-driven.** A reader must

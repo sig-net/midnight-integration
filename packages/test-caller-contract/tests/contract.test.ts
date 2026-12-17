@@ -1,5 +1,5 @@
 // Simulator-level unit tests: the contract runs entirely in-process via
-// @midnight-ntwrk/compact-runtime (no ledger, no network, no proving).
+// @midnightntwrk/compact-runtime-v1 (no ledger, no network, no proving).
 // Requires `yarn compile:signet-signer:zk` first: the cross-contract call
 // matches the signet signer's verifier keys.
 
@@ -10,7 +10,7 @@ import {
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import {
   asciiPadded,
   bigintToBytes32BE,
