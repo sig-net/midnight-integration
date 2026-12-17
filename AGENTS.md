@@ -132,7 +132,14 @@ exception for that specific case.
   — bump it everywhere in the same change and `yarn install` from the root. A single
   shared version is what keeps the WASM-backed `@midnightntwrk/*` packages
   resolving to one instance; divergence causes dual-instance "expected instance
-  of…" bugs.
+  of…" bugs. The root `package.json` `resolutions` belong to the set: they pin
+  `@midnightntwrk/ledger-v9`, `@midnightntwrk/onchain-runtime-v4`,
+  `@midnightntwrk/wallet-sdk-address-format` and `effect`. The `effect`
+  resolution keeps ONE installed copy: the wallet SDK and midnight-js declare
+  different `effect` ranges, and with two copies installed their `Either` types
+  no longer match, so `packages/signet-contract-deploy/src/plumbing/wallet.ts`
+  fails to typecheck (TS2345). Never remove it, and move it with the wallet SDK
+  and midnight-js.
 - **NEVER emit JavaScript.** Packages export TypeScript source
   (`"." : "./src/index.ts"`); `build` means `tsc` under the base config's `noEmit`.
   No `dist/`, no `tsc --outDir`, no ts-node loaders, no copy steps. Tests run under
