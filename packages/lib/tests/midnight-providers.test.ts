@@ -11,7 +11,7 @@ import {
   type VerifierKey,
   ZKConfigProvider,
   type ZKIR,
-} from "@midnight-ntwrk/midnight-js/types";
+} from "@midnightntwrk/midnight-js/types";
 import { describe, expect, it } from "vitest";
 
 import { createCrossContractProofServerProvider } from "../src/index.ts";

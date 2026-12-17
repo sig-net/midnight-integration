@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import type { AlignedValue } from "@midnight-ntwrk/compact-runtime";
+import type { AlignedValue } from "@midnightntwrk/compact-runtime-v1";
 import { compactDeserialize } from "@sig-net/midnight-serde";
 import { recoverAddress } from "ethers";
 import { describe, expect, it } from "vitest";

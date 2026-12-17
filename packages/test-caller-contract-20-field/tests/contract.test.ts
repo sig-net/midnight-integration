@@ -14,7 +14,7 @@ import {
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import {
   calculateRequestId,
   lookupSignetRequestAt,

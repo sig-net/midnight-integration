@@ -4,7 +4,7 @@
 // transaction by its `txParamType` tag, so every decomposition mints ids
 // through this one function.
 
-import { transientHash, upgradeFromTransient } from "@midnight-ntwrk/compact-runtime";
+import { transientHash, upgradeFromTransient } from "@midnightntwrk/compact-runtime-v1";
 
 import { compactTupleDescriptor, HASH_DOMAIN } from "./compact-descriptors.ts";
 import { HashDomain } from "./managed/contract/index.js";

@@ -1,5 +1,5 @@
 // Simulator-level unit tests: the contract runs entirely in-process via
-// @midnight-ntwrk/compact-runtime (no network, no proving). Its one circuit,
+// @midnightntwrk/compact-runtime-v1 (no network, no proving). Its one circuit,
 // signBidirectional, emits one named Misc event with a packed payload and
 // verifies nothing in circuit: verification is deliberately the reader's
 // job. The tests pin exactly that: the emit lands as one event, repeats
@@ -12,7 +12,7 @@ import {
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import {
   bytesToHex,
   decodeSignBidirectionalEventNotificationPayload,

@@ -1,4 +1,4 @@
-import type { AlignedValue } from "@midnight-ntwrk/compact-runtime";
+import type { AlignedValue } from "@midnightntwrk/compact-runtime-v1";
 
 import { declaredWidths, decodeExactly } from "./compact-descriptors.ts";
 import type { SignBidirectionalEvent } from "./signet-requests.ts";

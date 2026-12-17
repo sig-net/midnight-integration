@@ -3,7 +3,7 @@
 // (empty path, the one-field bare-root fallback, non-array and out-of-range
 // steps) and the `{ state }` wrapper unwrap.
 
-import { StateValue } from "@midnight-ntwrk/compact-runtime";
+import { StateValue } from "@midnightntwrk/compact-runtime-v1";
 import { describe, expect, it } from "vitest";
 
 import { signetFieldNodeByPath } from "../src/index.ts";

@@ -12,7 +12,7 @@
 //    which decodes the FULL state of the one contract it was compiled from.
 //    Signet readers hold neither that contract's compiled module nor its
 //    full state: just a cell.
-//  - `@midnight-ntwrk/compact-runtime` exports the primitive codec classes
+//  - `@midnightntwrk/compact-runtime-v1` exports the primitive codec classes
 //    (`CompactTypeBytes`, `CompactTypeUnsignedInteger`, ...) but no struct
 //    composer and no `Maybe` descriptor, and documents its own pre-built
 //    instances (`Bytes32Descriptor`, `ContractAddressDescriptor`, ...) as
@@ -30,7 +30,7 @@ import {
   CompactTypeEnum,
   CompactTypeField,
   CompactTypeUnsignedInteger,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 
 import type { HashDomain } from "./managed/contract/index.js";
 
@@ -84,6 +84,11 @@ export const CONTRACT_ADDRESS: CompactType<ContractAddress> = {
   alignment: () => BYTES_32.alignment(),
   fromValue: (value) => ({ bytes: BYTES_32.fromValue(value) }),
   toValue: (value) => BYTES_32.toValue(value.bytes),
+  rawSerializedSize: BYTES_32.rawSerializedSize,
+  serializeRaw: (value, buffer, offset) => {
+    BYTES_32.serializeRaw(value.bytes, buffer, offset);
+  },
+  deserializeRaw: (buffer, offset) => ({ bytes: BYTES_32.deserializeRaw(buffer, offset) }),
 };
 
 /**
@@ -119,6 +124,23 @@ export function compactStructDescriptor<T extends object>(fields: {
       const result = {} as Record<keyof T & string, unknown>;
       for (const [key, type] of entries) {
         result[key] = type.fromValue(value);
+      }
+      return result as T;
+    },
+    rawSerializedSize: rawSize(entries.map(([, type]) => type)),
+    serializeRaw: (value, buffer, offset) => {
+      let at = offset;
+      for (const [key, type] of entries) {
+        type.serializeRaw(value[key], buffer, at);
+        at += type.rawSerializedSize;
+      }
+    },
+    deserializeRaw: (buffer, offset) => {
+      const result = {} as Record<keyof T & string, unknown>;
+      let at = offset;
+      for (const [key, type] of entries) {
+        result[key] = type.deserializeRaw(buffer, at);
+        at += type.rawSerializedSize;
       }
       return result as T;
     },
@@ -218,7 +240,34 @@ export function compactTupleDescriptor<T extends unknown[]>(elements: {
     toValue: (values) =>
       elements.flatMap((element: CompactType<unknown>, index) => element.toValue(values[index])),
     fromValue: (value) => elements.map((element) => element.fromValue(value)) as T,
+    rawSerializedSize: rawSize(elements),
+    serializeRaw: (values, buffer, offset) => {
+      let at = offset;
+      elements.forEach((element: CompactType<unknown>, index) => {
+        element.serializeRaw(values[index], buffer, at);
+        at += element.rawSerializedSize;
+      });
+    },
+    deserializeRaw: (buffer, offset) => {
+      let at = offset;
+      return elements.map((element) => {
+        const decoded: unknown = element.deserializeRaw(buffer, at);
+        at += element.rawSerializedSize;
+        return decoded;
+      }) as T;
+    },
   };
+}
+
+/**
+ * Raw serialised size of a struct or tuple: the compiler lays its members out
+ * back to back at fixed offsets, with no padding.
+ *
+ * @param members - One descriptor per member.
+ * @returns The sum of the members' raw sizes.
+ */
+function rawSize(members: readonly CompactType<unknown>[]): number {
+  return members.reduce((size, member) => size + member.rawSerializedSize, 0);
 }
 
 /**

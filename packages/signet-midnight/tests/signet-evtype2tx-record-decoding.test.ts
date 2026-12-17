@@ -4,7 +4,7 @@
 // The error messages are the lockstep surface with the MPC's Rust reader
 // (chain-signatures/chain-midnight/src/reader.rs), so each one is pinned.
 
-import type { AlignedValue, AlignmentSegment } from "@midnight-ntwrk/compact-runtime";
+import type { AlignedValue, AlignmentSegment } from "@midnightntwrk/compact-runtime-v1";
 import { describe, expect, it } from "vitest";
 
 import {
