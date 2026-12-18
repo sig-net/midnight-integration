@@ -3299,7 +3299,7 @@ dependencies = [
 
 [[package]]
 name = "signet-responder-zk"
-version = "0.28.0-rc.0"
+version = "0.28.0-rc.1"
 dependencies = [
  "anyhow",
  "midnight-base-crypto",
