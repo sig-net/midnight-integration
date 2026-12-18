@@ -229,6 +229,68 @@ describe("Compact serialisation", () => {
       Uint8Array.of(0, 0, 7, 9),
     );
   });
+  it("refuses an array that is neither array-like nor an ArrayBuffer", () => {
+    expect(() => compactSerialize({ array: { type: "u8", len: 1 } }, { 0: 1 })).toThrow(
+      new TypeError("An array takes an array-like value or an ArrayBuffer, received object"),
+    );
+  });
+  const structMemberReads = { count: 0 };
+  const arrayGetterReads = { count: 0 };
+  const arrayProxyReads = { count: 0 };
+  const inRangeOnFirstReadOnly: {
+    name: string;
+    schema: Schema;
+    value: CompactValue;
+    reads: { count: number };
+    bytes: Uint8Array;
+  }[] = [
+    {
+      name: "a struct member accessor",
+      schema: { struct: { amount: "u64" } },
+      value: {
+        get amount() {
+          structMemberReads.count += 1;
+          return structMemberReads.count === 1 ? 5n : 2n ** 64n;
+        },
+      },
+      reads: structMemberReads,
+      bytes: Uint8Array.of(0, 0, 5, 0, 0, 0, 0, 0, 0, 0),
+    },
+    {
+      name: "an array element getter",
+      schema: { array: { type: "u64", len: 1 } },
+      value: Object.defineProperty([], 0, {
+        get: () => {
+          arrayGetterReads.count += 1;
+          return arrayGetterReads.count === 1 ? 5n : 2n ** 64n;
+        },
+      }),
+      reads: arrayGetterReads,
+      bytes: Uint8Array.of(0, 0, 5, 0, 0, 0, 0, 0, 0, 0),
+    },
+    {
+      name: "an array element behind a Proxy",
+      schema: { array: { type: "u8", len: 2 } },
+      value: new Proxy([7, 0], {
+        get: (target, key, receiver) => {
+          if (key !== "1") {
+            return Reflect.get(target, key, receiver) as CompactValue;
+          }
+          arrayProxyReads.count += 1;
+          return arrayProxyReads.count === 1 ? 9 : 256;
+        },
+      }),
+      reads: arrayProxyReads,
+      bytes: Uint8Array.of(0, 0, 7, 9),
+    },
+  ];
+  it.each(inRangeOnFirstReadOnly)(
+    "reads $name once and writes what that read returned",
+    ({ schema, value, reads, bytes }) => {
+      expect(compactSerialize(schema, value)).toEqual(bytes);
+      expect(reads.count).toBe(1);
+    },
+  );
   const invalidSchemas: { name: string; schema: Schema; error: string }[] = [
     {
       name: "an unknown type name",

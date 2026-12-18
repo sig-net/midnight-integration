@@ -41,18 +41,25 @@ const INTEGER_RANGES = new Map<string, readonly [bigint, bigint]>([
 ]);
 
 /**
- * Throw unless every integer in the value is a number or bigint within its schema type, since borsh-js coerces a string, Boolean or object into a wide integer and keeps only the low bits of one out of range.
+ * Read the value exactly once into a plain-data copy shaped for the schema, checking that every integer is a number or bigint within its schema type, since borsh-js coerces a string, Boolean or object into a wide integer and keeps only the low bits of one out of range.
+ *
+ * The copy holds the values that were checked, so encoding it, never the value, stops an accessor or Proxy that answers differently on a later read from reaching borsh-js unchecked.
  *
  * @param schema - Schema of the value's type.
  * @param value - Value in the representation the schema describes, or `undefined` for an absent struct member.
- * @throws {TypeError} If an integer, at any nesting depth, is neither a number nor a bigint, or an `ArrayBuffer` stands for an array whose elements are not `u8`.
+ * @returns The copy: a plain object for a struct or enum variant, a plain array for an array-like value or a set, a `Uint8Array` for an `ArrayBuffer`, a `Map` for a map, and a primitive as it is.
+ * @throws {TypeError} If an integer, at any nesting depth, is neither a number nor a bigint, an array is neither array-like nor an `ArrayBuffer`, or an `ArrayBuffer` stands for an array whose elements are not `u8`.
  * @throws {RangeError} If an integer, at any nesting depth, is not a whole number within its schema type.
  */
-function assertIntegersFitSchema(schema: Schema, value: CompactValue | undefined): void {
+function checkedSnapshot(
+  schema: Schema,
+  value: CompactValue | undefined,
+): CompactValue | undefined {
   if (typeof schema === "string") {
     const range = INTEGER_RANGES.get(schema);
     if (range === undefined) {
-      return;
+      // borsh-js refuses a non-primitive for "string", "bool", "f32" and "f64" before it encodes anything.
+      return value;
     }
     if (typeof value !== "number" && typeof value !== "bigint") {
       throw new TypeError(
@@ -68,53 +75,87 @@ function assertIntegersFitSchema(schema: Schema, value: CompactValue | undefined
         `${String(value)} is outside ${schema}, which holds ${String(minimum)} to ${String(maximum)}`,
       );
     }
-    return;
+    return value;
   }
   if ("option" in schema) {
-    if (value !== null && value !== undefined) {
-      assertIntegersFitSchema(schema.option, value);
-    }
-    return;
-  }
-  if (value === null || typeof value !== "object") {
-    return;
+    return value === null || value === undefined ? value : checkedSnapshot(schema.option, value);
   }
   if ("array" in schema) {
-    if (value instanceof ArrayBuffer && schema.array.type !== "u8") {
-      throw new TypeError(
-        `An ArrayBuffer serialises as raw bytes, so it stands only for an array of u8, not of ${JSON.stringify(schema.array.type)}`,
-      );
+    // The array-like test is borsh-js's own, with `length` read once.
+    const length =
+      Array.isArray(value) || (typeof value === "object" && value !== null && "length" in value)
+        ? (value as ArrayLike<CompactValue>).length
+        : undefined;
+    if (
+      typeof length === "number" &&
+      (Array.isArray(value) || length === 0 || (length > 0 && length - 1 in (value as object)))
+    ) {
+      const elements: (CompactValue | undefined)[] = [];
+      for (let index = 0; index < length; index++) {
+        elements.push(
+          checkedSnapshot(schema.array.type, (value as ArrayLike<CompactValue>)[index]),
+        );
+      }
+      return elements;
     }
-    for (const element of Array.from(value as ArrayLike<CompactValue>)) {
-      assertIntegersFitSchema(schema.array.type, element);
+    if (value instanceof ArrayBuffer) {
+      if (schema.array.type !== "u8") {
+        throw new TypeError(
+          `An ArrayBuffer serialises as raw bytes, so it stands only for an array of u8, not of ${JSON.stringify(schema.array.type)}`,
+        );
+      }
+      return new Uint8Array(value).slice();
     }
-  } else if ("set" in schema) {
-    const elements: Iterable<CompactValue> =
-      value instanceof Set ? value : Object.values(value as Record<string, CompactValue>);
-    for (const element of elements) {
-      assertIntegersFitSchema(schema.set, element);
+    throw new TypeError(
+      `An array takes an array-like value or an ArrayBuffer, received ${value === null ? "null" : typeof value}`,
+    );
+  }
+  if (value === null || typeof value !== "object") {
+    // borsh-js refuses a primitive or function for a set, map, enum or struct before it reads one.
+    return value;
+  }
+  if ("set" in schema) {
+    const elements: CompactValue[] =
+      value instanceof Set
+        ? Array.from(value.values())
+        : Object.values(value as Record<string, CompactValue>);
+    return elements.map((element) => checkedSnapshot(schema.set, element));
+  }
+  if ("map" in schema) {
+    const entries: [CompactValue | undefined, CompactValue | undefined][] = [];
+    if (value instanceof Map) {
+      for (const key of Array.from(value.keys())) {
+        entries.push([
+          checkedSnapshot(schema.map.key, key),
+          checkedSnapshot(schema.map.value, value.get(key)),
+        ]);
+      }
+    } else {
+      const record = value as Partial<Record<string, CompactValue>>;
+      for (const key of Object.keys(record)) {
+        entries.push([
+          checkedSnapshot(schema.map.key, key),
+          checkedSnapshot(schema.map.value, record[key]),
+        ]);
+      }
     }
-  } else if ("map" in schema) {
-    const entries: Iterable<[CompactValue, CompactValue]> =
-      value instanceof Map ? value : Object.entries(value as Record<string, CompactValue>);
-    for (const [key, entry] of entries) {
-      assertIntegersFitSchema(schema.map.key, key);
-      assertIntegersFitSchema(schema.map.value, entry);
-    }
-  } else if ("enum" in schema) {
+    return new Map(entries);
+  }
+  if ("enum" in schema) {
     const [variant] = Object.keys(value);
     const variantSchema = schema.enum.find(({ struct }) => Object.keys(struct)[0] === variant);
-    if (variantSchema !== undefined) {
-      assertIntegersFitSchema(variantSchema, value);
-    }
-  } else {
-    for (const [member, memberSchema] of Object.entries(schema.struct)) {
-      assertIntegersFitSchema(
-        memberSchema,
-        (value as Partial<Record<string, CompactValue>>)[member],
-      );
-    }
+    // An unknown variant keeps its key alone, for borsh-js to refuse.
+    return variantSchema === undefined
+      ? Object.fromEntries(variant === undefined ? [] : [[variant, undefined]])
+      : checkedSnapshot(variantSchema, value);
   }
+  const members = value as Partial<Record<string, CompactValue>>;
+  return Object.fromEntries(
+    Object.entries(schema.struct).map(([member, memberSchema]) => [
+      member,
+      checkedSnapshot(memberSchema, members[member]),
+    ]),
+  );
 }
 
 /**
@@ -124,14 +165,13 @@ function assertIntegersFitSchema(schema: Schema, value: CompactValue | undefined
  * @param value - Value in the representation the schema describes.
  * @param length - Optional total output length, the `N` of `serialize<T, N>`, version bytes included.
  * @returns The serialised bytes.
- * @throws {TypeError} If the schema is not a valid borsh-js schema, an integer of the value is neither a number nor a bigint, or an `ArrayBuffer` stands for an array whose elements are not `u8`.
+ * @throws {TypeError} If the schema is not a valid borsh-js schema, an integer of the value is neither a number nor a bigint, an array of the value is neither array-like nor an `ArrayBuffer`, or an `ArrayBuffer` stands for an array whose elements are not `u8`.
  * @throws {RangeError} If an integer of the value lies outside its schema type, or `length` is not an integer at least the serialised size.
  * @throws {Error} If the value does not otherwise fit the schema.
  */
 export function compactSerialize(schema: Schema, value: CompactValue, length?: number): Uint8Array {
   assertValidSchema(schema);
-  assertIntegersFitSchema(schema, value);
-  const raw = serialize(schema, value);
+  const raw = serialize(schema, checkedSnapshot(schema, value));
   const size = VERSION_BYTES.length + raw.length;
   const total = length ?? size;
   if (!Number.isSafeInteger(total) || total < size) {
