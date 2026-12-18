@@ -108,7 +108,34 @@ describe("coverBalancedTransactionFee", () => {
 
     await expect(result).resolves.toBe(350n);
     expect(facade.estimateTransactionFee).toHaveBeenCalledTimes(2);
-    expect(console.warn).toHaveBeenCalledWith("DUST fee balancing failed, retrying:", refusal);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      "the wallet's DUST does not cover the fee yet, trying again: Insufficient Funds: could not balance dust",
+    );
+  });
+
+  it("logs the NIGHT that generates the fee before balancing ahead of the wait for it", async () => {
+    const { keys, state, facade, wallet } = setupCover(100n, 7n);
+    const generatedDust: Partial<FacadeState["dust"]> = { balance: (): bigint => 300n };
+    facade.waitForSyncedState.mockResolvedValue({
+      dust: generatedDust as FacadeState["dust"],
+      unshielded: state.unshielded,
+    } as FacadeState);
+    facade.estimateTransactionFee.mockResolvedValue(350n);
+
+    await coverBalancedTransactionFee(
+      wallet,
+      keys,
+      state,
+      "preview",
+      undefined,
+      SERIALIZED_TRANSACTION,
+    );
+
+    const logged = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
+    const nightLine = logged.indexOf(formatNightToGenerateFeeBeforeBalancing(300n));
+    const waitLine = logged.findIndex((line) => line.startsWith("waiting for spendable DUST"));
+    expect(nightLine).toBeGreaterThanOrEqual(0);
+    expect(waitLine).toBeGreaterThan(nightLine);
   });
 
   it("throws the uncovered-fee error with nothing balanced, signed or submitted once the budget is spent", async () => {
