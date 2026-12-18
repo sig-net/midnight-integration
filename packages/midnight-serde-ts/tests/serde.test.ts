@@ -1,7 +1,12 @@
 import { type Schema, serialize } from "borsh";
 import { describe, expect, it } from "vitest";
 
-import { compactDeserialize, compactSerialize, type CompactValue } from "../src/index.ts";
+import {
+  CompactDecodingError,
+  compactDeserialize,
+  compactSerialize,
+  type CompactValue,
+} from "../src/index.ts";
 
 const RESULT: Schema = { struct: { ok: "bool", amount: "u128" } };
 const STATUS: Schema = {
@@ -41,6 +46,92 @@ describe("Compact serialisation", () => {
     expect(compactSerialize(RESULT, value, 19)).toHaveLength(19);
     expect(() => compactSerialize(RESULT, value, 18)).toThrow(RangeError);
   });
+  const outOfRange: { name: string; schema: Schema; value: CompactValue; error: string }[] = [
+    { name: "u8 maximum + 1", schema: "u8", value: 256, error: "256 is outside u8" },
+    { name: "u8 -1", schema: "u8", value: -1, error: "-1 is outside u8" },
+    { name: "u16 maximum + 1", schema: "u16", value: 65536, error: "65536 is outside u16" },
+    { name: "u16 -1", schema: "u16", value: -1, error: "-1 is outside u16" },
+    { name: "u32 maximum + 1", schema: "u32", value: 2 ** 32, error: "4294967296 is outside u32" },
+    { name: "u32 -1", schema: "u32", value: -1, error: "-1 is outside u32" },
+    {
+      name: "u64 maximum + 1",
+      schema: "u64",
+      value: 1n << 64n,
+      error: "18446744073709551616 is outside u64",
+    },
+    { name: "u64 -1", schema: "u64", value: -1n, error: "-1 is outside u64" },
+    {
+      name: "u128 maximum + 1",
+      schema: "u128",
+      value: 1n << 128n,
+      error: "340282366920938463463374607431768211456 is outside u128",
+    },
+    { name: "u128 -1", schema: "u128", value: -1n, error: "-1 is outside u128" },
+    { name: "i8 maximum + 1", schema: "i8", value: 128, error: "128 is outside i8" },
+    { name: "i8 minimum - 1", schema: "i8", value: -129, error: "-129 is outside i8" },
+    { name: "a fraction", schema: "u8", value: 1.5, error: "1.5 is not an integer of type u8" },
+    {
+      name: "an element of a u8 array",
+      schema: { array: { type: "u8", len: 4 } },
+      value: [1, 2, 256, 4],
+      error: "256 is outside u8",
+    },
+    {
+      name: "a struct member",
+      schema: RESULT,
+      value: { ok: true, amount: 1n << 128n },
+      error: "is outside u128",
+    },
+    {
+      name: "a struct inside an array",
+      schema: { array: { type: { struct: { flag: "bool", amount: "u32" } }, len: 2 } },
+      value: [
+        { flag: true, amount: 1 },
+        { flag: false, amount: -1 },
+      ],
+      error: "-1 is outside u32",
+    },
+    {
+      name: "an enum variant's payload",
+      schema: { enum: [{ struct: { Empty: { struct: {} } } }, { struct: { Count: "u16" } }] },
+      value: { Count: 65536 },
+      error: "65536 is outside u16",
+    },
+    { name: "an option's value", schema: { option: "u8" }, value: 256, error: "256 is outside u8" },
+    {
+      name: "a set element",
+      schema: { set: "u8" },
+      value: new Set([1, 256]),
+      error: "256 is outside u8",
+    },
+    {
+      name: "a map value",
+      schema: { map: { key: "string", value: "u8" } },
+      value: new Map([["a", 256]]),
+      error: "256 is outside u8",
+    },
+  ];
+  it.each([
+    { schema: "u8", value: 255, bytes: Uint8Array.of(0, 0, 255) },
+    { schema: "u16", value: 65535, bytes: Uint8Array.of(0, 0, 255, 255) },
+    { schema: "u32", value: 2 ** 32 - 1, bytes: Uint8Array.of(0, 0, 255, 255, 255, 255) },
+    {
+      schema: "u64",
+      value: (1n << 64n) - 1n,
+      bytes: Uint8Array.of(0, 0, ...new Array<number>(8).fill(255)),
+    },
+    {
+      schema: "u128",
+      value: (1n << 128n) - 1n,
+      bytes: Uint8Array.of(0, 0, ...new Array<number>(16).fill(255)),
+    },
+  ])("writes the maximum of $schema", ({ schema, value, bytes }) => {
+    expect(compactSerialize(schema, value)).toEqual(bytes);
+  });
+  it.each(outOfRange)("refuses an integer outside its type: $name", ({ schema, value, error }) => {
+    expect(() => compactSerialize(schema, value)).toThrow(RangeError);
+    expect(() => compactSerialize(schema, value)).toThrow(error);
+  });
   it.each([-1, 0, 1, 1.5, Number.NaN])("rejects invalid output length %s", (length) => {
     expect(() => compactSerialize("u16", 7, length)).toThrow(RangeError);
   });
@@ -49,24 +140,52 @@ describe("Compact serialisation", () => {
     ["minor", Uint8Array.of(0, 1, 7)],
     ["missing", Uint8Array.of(0)],
   ])("refuses a %s version byte other than 0", (_name, bytes) => {
-    expect(() => compactDeserialize("u8", bytes)).toThrow("version mismatch, expected 0.0");
-  });
-  it("refuses a Boolean byte other than 0 or 1, alone and ahead of other fields", () => {
-    expect(() => compactDeserialize("bool", Uint8Array.of(0, 0, 2))).toThrow(
-      "not the canonical encoding",
+    expect(() => compactDeserialize("u8", bytes)).toThrow(CompactDecodingError);
+    expect(() => compactDeserialize("u8", bytes)).toThrow(
+      "Serialisation version mismatch, expected 0.0",
     );
-    expect(() =>
-      compactDeserialize(
-        { struct: { success: "bool", amount: { array: { type: "u8", len: 4 } } } },
-        Uint8Array.of(0, 0, 2, 7, 7, 7, 7),
-      ),
-    ).toThrow("not the canonical encoding");
   });
-  it("refuses an enum ordinal past the last variant", () => {
-    expect(() => compactDeserialize(STATUS, Uint8Array.of(0, 0, 3))).toThrow();
-  });
-  it("refuses bytes shorter than the value", () => {
-    expect(() => compactDeserialize("u64", Uint8Array.of(0, 0, 1))).toThrow();
+  const undecodable: { name: string; schema: Schema; bytes: Uint8Array; error: string }[] = [
+    {
+      name: "a Boolean byte other than 0 or 1",
+      schema: "bool",
+      bytes: Uint8Array.of(0, 0, 2),
+      error: "Bytes are not the canonical encoding of the value they decode to",
+    },
+    {
+      name: "a Boolean byte other than 0 or 1 ahead of other fields",
+      schema: { struct: { success: "bool", amount: { array: { type: "u8", len: 4 } } } },
+      bytes: Uint8Array.of(0, 0, 2, 7, 7, 7, 7),
+      error: "Bytes are not the canonical encoding of the value they decode to",
+    },
+    {
+      name: "an enum ordinal one past the last variant",
+      schema: STATUS,
+      bytes: Uint8Array.of(0, 0, 3),
+      error: "Bytes do not decode as a value of the schema's type",
+    },
+    {
+      name: "an enum ordinal two past the last variant",
+      schema: STATUS,
+      bytes: Uint8Array.of(0, 0, 4),
+      error: "Bytes do not decode as a value of the schema's type",
+    },
+    {
+      name: "an enum ordinal past the last variant inside a struct",
+      schema: { struct: { ok: "bool", status: STATUS } },
+      bytes: Uint8Array.of(0, 0, 1, 3),
+      error: "Bytes do not decode as a value of the schema's type",
+    },
+    {
+      name: "bytes shorter than the value",
+      schema: "u64",
+      bytes: Uint8Array.of(0, 0, 1),
+      error: "Bytes do not decode as a value of the schema's type",
+    },
+  ];
+  it.each(undecodable)("refuses $name", ({ schema, bytes, error }) => {
+    expect(() => compactDeserialize(schema, bytes)).toThrow(CompactDecodingError);
+    expect(() => compactDeserialize(schema, bytes)).toThrow(error);
   });
   it("ignores the bytes after the value", () => {
     expect(compactDeserialize("u8", Uint8Array.of(0, 0, 7, 255))).toBe(7);
