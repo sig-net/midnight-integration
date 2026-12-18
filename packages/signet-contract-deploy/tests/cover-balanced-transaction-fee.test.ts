@@ -22,8 +22,7 @@ afterEach(() => {
 const SERIALIZED_TRANSACTION = new Uint8Array([1]);
 
 // A wallet priced at a 300 SPECK fee before balancing whose NIGHT is all
-// registered, so ensureFeeReady never registers or waits: it passes the
-// wallet, or refuses one that holds no NIGHT.
+// registered, so ensureFeeReady registers nothing.
 function setupCover(dustBalance: bigint, night: bigint) {
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -165,6 +164,8 @@ describe("coverBalancedTransactionFee", () => {
       ),
     );
     expect(error).toHaveProperty("cause", refusal);
+    // One estimate every 15 seconds from the start to the end of the 6 minute budget.
+    expect(facade.estimateTransactionFee).toHaveBeenCalledTimes(25);
     expect(facade.balanceUnprovenTransaction).not.toHaveBeenCalled();
     expect(facade.signRecipe).not.toHaveBeenCalled();
     expect(facade.finalizeRecipe).not.toHaveBeenCalled();
