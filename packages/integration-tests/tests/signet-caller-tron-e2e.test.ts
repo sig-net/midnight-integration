@@ -79,7 +79,9 @@ const TRON_FEE_LIMIT_SUN = 50_000_000n;
 
 const BROADCAST_VALIDITY_MS = 60n * 60_000n;
 
-const EXPIRING_VALIDITY_MS = 5n * 60_000n;
+// The pinned fakenet (0.47.0) signs a Tron request whatever its window, so the only limit is that
+// the window closes within the expiry stage's 8-minute poll for the solidified chain to pass it.
+const EXPIRING_VALIDITY_MS = 180_000n;
 
 const uint256Word = (value: bigint): Uint8Array => getBytes(toBeHex(value, 32));
 

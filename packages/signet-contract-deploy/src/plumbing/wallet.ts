@@ -499,14 +499,86 @@ export async function submitUnprovenTransaction(
   return facade.submitTransaction(finalized);
 }
 
+/** One recipient of {@link transferNightOutputs}: an unshielded address and the NIGHT it receives. */
+export interface NightOutput {
+  /** The recipient's unshielded address (bech32m, network-prefixed). */
+  readonly toUnshieldedAddress: string;
+  /** NIGHT to send, in base units. */
+  readonly amount: bigint;
+}
+
+/**
+ * Transfer unshielded NIGHT from a started wallet to every recipient in ONE
+ * transaction: build the transfer recipe, sign its inputs, prove, and submit,
+ * so funding several wallets costs one proof, one fee and one finality wait.
+ * Fees are paid in the sender's DUST (balanced in a separate dust-only step;
+ * the transfer itself is built with `payFees: false`), so the sender must
+ * already be dust-generating. A DUST refusal is retried while the fee
+ * generates, and the reserved NIGHT inputs are released when balancing gives
+ * up. The NIGHT token type is read from the sender's synced state (these
+ * chains carry a single unshielded token), so no token constant is hard-coded.
+ *
+ * @param facade - A started, synced, dust-generating wallet facade (the funder).
+ * @param keys - The funder's key material, for signing the balancing inputs.
+ * @param state - The funder's synced state, read for its NIGHT token type.
+ * @param outputs - The recipients and their amounts, at least one.
+ * @param networkId - The network every wallet lives on (decodes the addresses).
+ * @returns The submitted transaction's identifier.
+ * @throws {Error} If `outputs` is empty, the sender holds no unshielded NIGHT, or
+ *   balancing/proving/submission fails.
+ */
+export async function transferNightOutputs(
+  facade: WalletFacade,
+  keys: AccountKeys,
+  state: FacadeState,
+  outputs: readonly NightOutput[],
+  networkId: NetworkId,
+): Promise<TransactionIdentifier> {
+  if (outputs.length === 0) {
+    throw new Error("a NIGHT transfer needs at least one output");
+  }
+  const nightTokenType = Object.keys(state.unshielded.balances)[0];
+  if (!nightTokenType) {
+    throw new Error("funder wallet holds no unshielded NIGHT to transfer");
+  }
+  const ttl = new Date(Date.now() + TRANSACTION_TTL_MS);
+  // Keep the reserved NIGHT inputs in one transfer throughout fee retries.
+  const transfer = await facade.transferTransaction(
+    [
+      {
+        type: "unshielded",
+        outputs: outputs.map((output) => ({
+          type: nightTokenType,
+          receiverAddress: MidnightBech32m.parse(output.toUnshieldedAddress).decode(
+            UnshieldedAddress,
+            networkId,
+          ),
+          amount: output.amount,
+        })),
+      },
+    ],
+    { ttl, payFees: false },
+  );
+  const recipe = await balanceWhileDustGenerates(facade, () =>
+    facade.balanceUnprovenTransaction(transfer.transaction, {
+      ttl,
+      tokenKindsToBalance: ["dust"],
+    }),
+  ).catch(async (error: unknown) => {
+    await facade.revert(transfer).catch((revertError: unknown) => {
+      console.error("Failed to release NIGHT transfer inputs:", revertError);
+    });
+    throw error;
+  });
+  const signed = await facade.signRecipe(recipe, keys.unshieldedKeystore.signDataAsync);
+  const finalized = await facade.finalizeRecipe(signed);
+  return facade.submitTransaction(finalized);
+}
+
 /**
  * Transfer unshielded NIGHT from a started wallet to another wallet's
- * unshielded (NIGHT receive) address: build the transfer recipe, sign its
- * inputs, prove, and submit. Fees are paid in the sender's DUST (balanced in
- * a separate dust-only step; the transfer itself is built with
- * `payFees: false`), so the sender must already be dust-generating. The NIGHT token type is read
- * from the sender's synced state (these chains carry a single unshielded
- * token), so no token constant is hard-coded.
+ * unshielded (NIGHT receive) address: {@link transferNightOutputs} with one
+ * output.
  *
  * @param facade - A started, synced, dust-generating wallet facade (the funder).
  * @param keys - The funder's key material, for signing the balancing inputs.
@@ -525,34 +597,7 @@ export async function transferNight(
   networkId: NetworkId,
   amount: bigint,
 ): Promise<TransactionIdentifier> {
-  const nightTokenType = Object.keys(state.unshielded.balances)[0];
-  if (!nightTokenType) {
-    throw new Error("funder wallet holds no unshielded NIGHT to transfer");
-  }
-  const receiverAddress = MidnightBech32m.parse(toUnshieldedAddress).decode(
-    UnshieldedAddress,
-    networkId,
-  );
-  const ttl = new Date(Date.now() + TRANSACTION_TTL_MS);
-  // Keep the reserved NIGHT inputs in one transfer throughout fee retries.
-  const transfer = await facade.transferTransaction(
-    [{ type: "unshielded", outputs: [{ type: nightTokenType, receiverAddress, amount }] }],
-    { ttl, payFees: false },
-  );
-  const recipe = await balanceWhileDustGenerates(facade, () =>
-    facade.balanceUnprovenTransaction(transfer.transaction, {
-      ttl,
-      tokenKindsToBalance: ["dust"],
-    }),
-  ).catch(async (error: unknown) => {
-    await facade.revert(transfer).catch((revertError: unknown) => {
-      console.error("Failed to release NIGHT transfer inputs:", revertError);
-    });
-    throw error;
-  });
-  const signed = await facade.signRecipe(recipe, keys.unshieldedKeystore.signDataAsync);
-  const finalized = await facade.finalizeRecipe(signed);
-  return facade.submitTransaction(finalized);
+  return transferNightOutputs(facade, keys, state, [{ toUnshieldedAddress, amount }], networkId);
 }
 
 // How long a fresh NIGHT UTXO may take to generate its own registration fee.
