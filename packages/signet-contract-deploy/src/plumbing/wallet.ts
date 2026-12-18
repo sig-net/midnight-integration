@@ -404,8 +404,8 @@ export function isInsufficientDust(error: unknown): boolean {
 }
 
 /**
- * Run a recipe-building call, retrying while it fails for lack of DUST
- * within {@link BALANCE_RETRY_TIMEOUT_MS}. A refusal naming its shortfall
+ * Run a balancing call (a recipe build or a whole-fee estimate), retrying
+ * while it fails for lack of DUST within {@link BALANCE_RETRY_TIMEOUT_MS}. A refusal naming its shortfall
  * (see {@link dustShortfall}) waits for the spendable DUST to reach the
  * named amount before building again. One naming no amount is rebuilt each
  * interval, after the facade reports itself synced again so the balancer
@@ -413,7 +413,7 @@ export function isInsufficientDust(error: unknown): boolean {
  *
  * @param facade - The started facade `build` balances with.
  * @param build - The balancing call to (re)attempt.
- * @returns The recipe `build` resolves to.
+ * @returns What `build` resolves to.
  * @throws {Error} Immediately for any error other than insufficient dust, the
  *   facade's own error once the retry budget is spent, or the wait's error
  *   when a named shortfall does not generate within the budget.
@@ -451,21 +451,77 @@ async function balanceWhileDustGenerates<T>(
 }
 
 /**
- * The fee the facade prices a serialized unproven transaction at: the
- * ledger's fee with the facade's block margin plus the network's overhead
- * (see {@link defaultAdditionalFeeOverhead}). The balancing inputs the
- * facade adds at submission carry a further small fee, so this is the floor
- * of what submitting the transaction burns.
+ * The fee the facade prices a serialized unproven transaction at before
+ * balancing: the ledger's fee with the facade's block margin plus the
+ * network's overhead (see {@link defaultAdditionalFeeOverhead}). The
+ * balancing inputs that pay it add their own fee on top, so this is a floor
+ * of what submitting the transaction burns, never the DUST a wallet must hold
+ * (see {@link estimateBalancedTransactionFee}). Any wallet can price it.
  *
  * @param facade - A started facade, whose network sets the overhead.
  * @param serializedTransaction - The unproven transaction bytes.
- * @returns The transaction's fee in DUST base units.
+ * @returns The transaction's fee before balancing, in DUST base units.
  */
-export async function estimateUnprovenTransactionFee(
+export async function calculateTransactionFeeBeforeBalancing(
   facade: WalletFacade,
   serializedTransaction: Uint8Array,
 ): Promise<bigint> {
   return facade.calculateTransactionFee(facade.adoptTransaction(serializedTransaction, "Unproven"));
+}
+
+/**
+ * One attempt at the whole fee of a serialized unproven transaction,
+ * balancing included: the facade runs the coin selection balancing runs over
+ * the wallet's own DUST coins, with the TTL submission balances with, and
+ * books nothing. Success proves the wallet's DUST covers the fee on the state
+ * it was priced against. The figure moves by a few parts in a million
+ * between calls seconds apart.
+ *
+ * @param facade - A started and synced facade whose DUST would pay the fee.
+ * @param serializedTransaction - The unproven transaction bytes.
+ * @returns The transaction's fee with balancing included, in DUST base units.
+ * @throws {Error} The facade's insufficient-DUST refusal (see
+ *   {@link isInsufficientDust}) when the wallet's DUST cannot cover the whole
+ *   fee, which is then unpriced, or any other facade failure.
+ */
+export async function estimateBalancedTransactionFee(
+  facade: WalletFacade,
+  serializedTransaction: Uint8Array,
+): Promise<bigint> {
+  return facade.estimateTransactionFee(facade.adoptTransaction(serializedTransaction, "Unproven"), {
+    ttl: new Date(Date.now() + TRANSACTION_TTL_MS),
+  });
+}
+
+/**
+ * Price the whole fee of a serialized unproven transaction, balancing
+ * included, waiting and estimating again while the wallet's DUST generates
+ * (see {@link estimateBalancedTransactionFee}). Its success is the proof that
+ * the wallet is fee-ready for the transaction.
+ *
+ * @param facade - A started and synced facade whose DUST would pay the fee.
+ * @param serializedTransaction - The unproven transaction bytes.
+ * @returns The transaction's fee with balancing included, in DUST base units.
+ * @throws {Error} When the wallet's spendable DUST still does not cover the
+ *   whole fee once the retry budget is spent, with the facade's refusal as its
+ *   `cause`, and at once for any other failure.
+ */
+export async function awaitBalancedTransactionFee(
+  facade: WalletFacade,
+  serializedTransaction: Uint8Array,
+): Promise<bigint> {
+  try {
+    return await balanceWhileDustGenerates(facade, () =>
+      estimateBalancedTransactionFee(facade, serializedTransaction),
+    );
+  } catch (error) {
+    if (!isInsufficientDust(error) && dustShortfall(error) === undefined) throw error;
+    throw new Error(
+      `the wallet's spendable DUST did not cover the transaction's whole fee, balancing included, ` +
+        `within ${String(BALANCE_RETRY_TIMEOUT_MS / 60_000)} minutes: register more NIGHT for dust generation or wait for its DUST to generate`,
+      { cause: error },
+    );
+  }
 }
 
 /**
