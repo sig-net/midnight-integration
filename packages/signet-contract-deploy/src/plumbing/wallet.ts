@@ -429,7 +429,10 @@ async function balanceWhileDustGenerates<T>(
       return await build();
     } catch (error) {
       if (!isInsufficientDust(error) || Date.now() >= deadline) throw error;
-      console.warn("DUST fee balancing failed, retrying:", error);
+      const refusal = walletFailure(error);
+      console.warn(
+        `the wallet's DUST does not cover the fee yet, trying again: ${refusal instanceof Error ? refusal.message : String(refusal)}`,
+      );
       const shortfall = dustShortfall(error);
       if (shortfall === undefined) {
         console.log(

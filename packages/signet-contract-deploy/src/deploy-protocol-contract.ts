@@ -199,8 +199,8 @@ export interface ContractDeployment {
  *   for this deploy and closed after it.
  * @returns The deployed contract address and deploy transaction id.
  * @throws {WalletUnfundedError} If the deployer wallet holds no NIGHT and
- *   less DUST than the deploy's fee before balancing: the error carries the
- *   wallet's NIGHT receive address to fund.
+ *   less DUST than the deploy's whole fee, balancing included: the error
+ *   carries the wallet's NIGHT receive address to fund.
  * @throws {Error} If the wallet's DUST does not come to cover the deploy's
  *   whole fee after registering its NIGHT, or submission fails.
  */
