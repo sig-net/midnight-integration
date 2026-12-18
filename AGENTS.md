@@ -270,7 +270,11 @@ exception for that specific case.
   transaction alone and leaves out the fee of the balancing inputs, so its
   figure is NEVER the DUST a wallet must hold, never the floor that declares a
   wallet ready, and never reported as a deploy's cost without saying that
-  balancing is extra.
+  balancing is extra. The estimate refuses a wallet whose DUST is short with
+  the same insufficient-DUST refusal balancing gives, so the whole fee cannot
+  be priced before the DUST exists: a deploy waits by estimating again, through
+  `awaitBalancedTransactionFee`, and the one readiness sequence both deploys
+  call is `coverBalancedTransactionFee`.
 - **ALWAYS type.** Every function parameter, return value, variable, and prop must
   have a precise type. Never use `unknown` (and never `any`) as a substitute for
   finding the real type — dig for it in the SDK's type definitions

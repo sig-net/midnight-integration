@@ -3,6 +3,8 @@ import type { MidnightNodeConfig } from "./midnight-node-config.ts";
 import { isLocalStandaloneNetwork, type NetworkId } from "./network-id.ts";
 import {
   type AccountKeys,
+  awaitBalancedTransactionFee,
+  calculateTransactionFeeBeforeBalancing,
   deriveAccountKeys,
   deriveAddresses,
   type FacadeState,
@@ -208,6 +210,48 @@ export async function ensureFeeReady(
     `waiting for spendable DUST (have ${formatDust(dust)}, need at least ${formatDust(minimumDust)})...`,
   );
   return waitForSpendableDust(facade, minimumDust, timeoutMs);
+}
+
+/**
+ * Bring a wallet to fee-ready for one serialized unproven transaction and
+ * return its whole fee, balancing included. The fee before balancing (see
+ * `calculateTransactionFeeBeforeBalancing`) is the floor {@link ensureFeeReady}
+ * registers NIGHT for and waits for, and it is also what decides whether a
+ * wallet with no NIGHT is unfunded. The whole fee is then estimated, waiting
+ * while DUST generates (see `awaitBalancedTransactionFee`), and the wallet is
+ * fee-ready only once that estimate succeeds. Nothing is signed, proved or
+ * submitted.
+ *
+ * @param facade - A started wallet facade for `keys`, which pays the fee.
+ * @param keys - The key material of the same wallet. Its keystore signs any NIGHT registration.
+ * @param state - The facade's synced state.
+ * @param networkId - The network the wallet lives on, for the no-NIGHT error's address.
+ * @param faucetUrl - The network's faucet for the no-NIGHT hint, when one is known.
+ * @param serializedTransaction - The unproven transaction the wallet is to pay for.
+ * @returns The transaction's fee with balancing included, in DUST base units.
+ * @throws {WalletUnfundedError} If the wallet holds no NIGHT and less DUST
+ *   than the transaction's fee before balancing.
+ * @throws {Error} If the fee before balancing does not generate in time (see
+ *   {@link ensureFeeReady}), or the whole fee is not covered within the
+ *   estimate's retry budget.
+ */
+export async function coverBalancedTransactionFee(
+  facade: WalletFacade,
+  keys: AccountKeys,
+  state: FacadeState,
+  networkId: NetworkId,
+  faucetUrl: string | undefined,
+  serializedTransaction: Uint8Array,
+): Promise<bigint> {
+  const feeBeforeBalancing = await calculateTransactionFeeBeforeBalancing(
+    facade,
+    serializedTransaction,
+  );
+  console.log(`fee before balancing: ${formatDust(feeBeforeBalancing)} DUST`);
+  await ensureFeeReady(facade, keys, state, networkId, faucetUrl, feeBeforeBalancing);
+  const balancedFee = await awaitBalancedTransactionFee(facade, serializedTransaction);
+  console.log(`estimated fee, balancing included: ${formatDust(balancedFee)} DUST`);
+  return balancedFee;
 }
 
 // A freshly composed local stack has a window where the indexer reports a

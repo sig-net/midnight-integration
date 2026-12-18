@@ -39,10 +39,8 @@ const buildSignetResponderDeployTransaction: DeployTransactionBuilder = (
  *   keeps wallets open across steps. Without one, a private registry is opened
  *   for this deploy and closed after it.
  * @returns The deployed contract address and deploy transaction id.
- * @throws {WalletUnfundedError} If the deployer wallet holds no NIGHT and
- *   less DUST than the deploy fee: the error carries the wallet's NIGHT receive address to fund.
- * @throws {Error} If the deploy's fee does not generate in spendable DUST after
- *   registering the wallet's NIGHT, or submission fails.
+ * @throws {WalletUnfundedError} As {@link deployProtocolContract} does.
+ * @throws {Error} As {@link deployProtocolContract} does.
  */
 export async function deploySignetResponder(
   env: Record<string, string | undefined> = process.env,
@@ -58,15 +56,14 @@ export async function deploySignetResponder(
 
 /**
  * Price the signet responder's deploy through {@link estimateProtocolContractDeploy},
- * which logs the deployer's balances, the deploy fee and the NIGHT that
- * generates it, and submits nothing.
+ * which submits nothing.
  *
  * @param env - Environment map providing `DEPLOYER_SEED` and the shared
  *   Midnight node configuration (see `getMidnightNodeConfig`).
  * @param wallets - A registry to take the deployer wallet from. Without one,
  *   a private registry is opened for this estimate and closed after it.
  * @returns The estimate.
- * @throws {Error} If the deployer wallet cannot be synced or the transaction cannot be built or priced.
+ * @throws {Error} As {@link estimateProtocolContractDeploy} does.
  */
 export async function estimateSignetResponderDeploy(
   env: Record<string, string | undefined> = process.env,

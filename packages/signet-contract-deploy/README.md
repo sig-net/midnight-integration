@@ -48,9 +48,14 @@ DEPLOY_ESTIMATE_ONLY=1 yarn deploy:signet-signer
 DEPLOY_ESTIMATE_ONLY=1 yarn deploy:signet-responder
 ```
 
-The run syncs the deployer wallet, builds the deploy transaction and logs the wallet's NIGHT and DUST balances with their UTXOs, the transaction's fee in DUST, and the NIGHT that generates that fee within 1 minute, 10 minutes, 1 hour and 1 day of being registered, and at the generation cap. It registers no NIGHT and submits nothing. Only `1` asks for an estimate: any other set value except `0` stops the run, so a misspelt request never deploys. In code the same estimate is `estimateSignetSignerDeploy` and `estimateSignetResponderDeploy`.
+The run syncs the deployer wallet, builds the deploy transaction and logs the wallet's NIGHT and DUST balances with their UTXOs and two fees in DUST:
 
-The NIGHT figures come from the ledger's initial dust parameters: one NIGHT generates 0.000008267 DUST a second until it holds 5 DUST, its cap, which takes about 7 days. They count from registering NIGHT that holds no DUST yet, and they cover the deploy transaction's fee alone: the balancing inputs added at submission cost a little more. A fee burns DUST and leaves the NIGHT in place, so the same NIGHT pays for later transactions as its DUST regenerates.
+- **The fee before balancing** is the deploy transaction's own fee. Any wallet can be priced at it, but it leaves out the fee of the DUST inputs that pay it, so it is never the DUST a wallet must hold.
+- **The estimated fee, balancing included** is the deploy's whole fee, priced against the wallet's own DUST coins. The run tries it once, without waiting: a wallet whose DUST cannot cover it, such as one that holds no DUST yet, gets no figure, and the log says so. The estimate moves slightly from one run to the next.
+
+It then logs the NIGHT that generates the whole fee (or, when that was not priced, the fee before balancing, saying so) within 1 minute, 10 minutes, 1 hour and 1 day of being registered, and at the generation cap. It registers no NIGHT and submits nothing. Only `1` asks for an estimate: any other set value except `0` stops the run, so a misspelt request never deploys. In code the same estimate is `estimateSignetSignerDeploy` and `estimateSignetResponderDeploy`, which return `feeBeforeBalancing` always and `balancedFee` when the whole fee could be priced.
+
+The NIGHT figures come from the ledger's initial dust parameters: one NIGHT generates 0.000008267 DUST a second until it holds 5 DUST, its cap, which takes about 7 days. They count from registering NIGHT that holds no DUST yet. A fee burns DUST and leaves the NIGHT in place, so the same NIGHT pays for later transactions as its DUST regenerates.
 
 In a checkout of the [sig-net/midnight-integration](https://github.com/sig-net/midnight-integration) repository, `yarn deploy:signet-signer` and `yarn deploy:signet-responder` also load the repository root's `.env` file whenever one exists. A variable already set in the shell takes precedence over the same key in the file.
 
@@ -85,7 +90,7 @@ A fresh wallet scans the chain from nothing, which takes minutes on a deployed n
 
 The [sig-net/midnight-integration](https://github.com/sig-net/midnight-integration) repository deploys the signet signer and the responder through its manually dispatched `deploy` workflow, which picks a contract, a network and a release tag and runs that contract's flow on a runner with a local proof server.
 
-- **The wallet needs faucet-funded NIGHT and nothing else.** The flow registers that NIGHT for dust generation and waits for the first spendable DUST, so a freshly funded seed works on the first run. A run whose wallet holds no NIGHT yet fails printing the wallet's NIGHT receive address (`mn_addr…`) and the network's faucet URL, ready to paste into the faucet.
+- **The wallet needs faucet-funded NIGHT and nothing else.** The flow registers that NIGHT for dust generation and submits nothing until the wallet's DUST covers the deploy's whole fee, balancing included, waiting while it generates, so a freshly funded seed works on the first run. A run whose wallet holds no NIGHT yet fails printing the wallet's NIGHT receive address (`mn_addr…`) and the network's faucet URL, ready to paste into the faucet.
 - **The deployed address is recorded by a bot PR.** The workflow writes it into the contract's address table (`signerContractAddresses` or `responderContractAddresses`) of [`@sig-net/midnight`](https://www.npmjs.com/package/@sig-net/midnight) and opens a pull request, so a human reviews the address before it ships to npm consumers.
 - **A deploy sets NO contract maintenance authority.** The maintenance signing key is sampled and dropped, so a deployed contract can never be updated: every run creates a fresh, permanent contract instance, and moving forward means a new deployment while the existing contracts stay exactly as they are.
 
