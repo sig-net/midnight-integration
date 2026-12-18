@@ -70,6 +70,13 @@ describe("Compact serialisation", () => {
     { name: "i8 maximum + 1", schema: "i8", value: 128, error: "128 is outside i8" },
     { name: "i8 minimum - 1", schema: "i8", value: -129, error: "-129 is outside i8" },
     { name: "a fraction", schema: "u8", value: 1.5, error: "1.5 is not an integer of type u8" },
+    { name: "NaN", schema: "u64", value: Number.NaN, error: "NaN is not an integer of type u64" },
+    {
+      name: "Infinity",
+      schema: "u128",
+      value: Number.POSITIVE_INFINITY,
+      error: "Infinity is not an integer of type u128",
+    },
     {
       name: "an element of a u8 array",
       schema: { array: { type: "u8", len: 4 } },
@@ -131,6 +138,116 @@ describe("Compact serialisation", () => {
   it.each(outOfRange)("refuses an integer outside its type: $name", ({ schema, value, error }) => {
     expect(() => compactSerialize(schema, value)).toThrow(RangeError);
     expect(() => compactSerialize(schema, value)).toThrow(error);
+  });
+  const notAnInteger: { name: string; schema: Schema; value: CompactValue; error: string }[] = [
+    {
+      name: "a decimal string past u64",
+      schema: "u64",
+      value: "18446744073709551616",
+      error: 'u64 takes a number or bigint, received "18446744073709551616"',
+    },
+    {
+      name: "a negative decimal string",
+      schema: "u64",
+      value: "-1",
+      error: 'u64 takes a number or bigint, received "-1"',
+    },
+    {
+      name: "a decimal string for u8",
+      schema: "u8",
+      value: "5",
+      error: 'u8 takes a number or bigint, received "5"',
+    },
+    {
+      name: "a Boolean",
+      schema: "u128",
+      value: true,
+      error: "u128 takes a number or bigint, received boolean",
+    },
+    {
+      name: "null",
+      schema: "i64",
+      value: null,
+      error: "i64 takes a number or bigint, received null",
+    },
+    {
+      name: "an object with valueOf",
+      schema: "u64",
+      value: { valueOf: () => 5 },
+      error: "u64 takes a number or bigint, received object",
+    },
+    {
+      name: "a BN-like object",
+      schema: "u128",
+      value: { toString: () => "5" },
+      error: "u128 takes a number or bigint, received object",
+    },
+    {
+      name: "an array",
+      schema: "u64",
+      value: [],
+      error: "u64 takes a number or bigint, received object",
+    },
+    {
+      name: "a missing struct member",
+      schema: { struct: { amount: "u64" } },
+      value: {},
+      error: "u64 takes a number or bigint, received undefined",
+    },
+    {
+      name: "a string inside a struct inside an array",
+      schema: { array: { type: { struct: { flag: "bool", amount: "u64" } }, len: 2 } },
+      value: [
+        { flag: true, amount: 1n },
+        { flag: false, amount: "5" },
+      ],
+      error: 'u64 takes a number or bigint, received "5"',
+    },
+    {
+      name: "a string in an array-like object",
+      schema: { array: { type: "u64", len: 1 } },
+      value: { 0: "5", length: 1 },
+      error: 'u64 takes a number or bigint, received "5"',
+    },
+    {
+      name: "an ArrayBuffer for an array of u64",
+      schema: { array: { type: "u64", len: 1 } },
+      value: new ArrayBuffer(1),
+      error:
+        'An ArrayBuffer serialises as raw bytes, so it stands only for an array of u8, not of "u64"',
+    },
+  ];
+  it.each(notAnInteger)(
+    "refuses an integer that is not a number or bigint: $name",
+    ({ schema, value, error }) => {
+      expect(() => compactSerialize(schema, value)).toThrow(TypeError);
+      expect(() => compactSerialize(schema, value)).toThrow(error);
+    },
+  );
+  it("writes an ArrayBuffer for an array of u8 as its bytes", () => {
+    expect(compactSerialize({ array: { type: "u8", len: 2 } }, Uint8Array.of(7, 9).buffer)).toEqual(
+      Uint8Array.of(0, 0, 7, 9),
+    );
+  });
+  const invalidSchemas: { name: string; schema: Schema; error: string }[] = [
+    {
+      name: "an unknown type name",
+      schema: "nope",
+      error: 'Schema is invalid: Invalid schema: "nope"',
+    },
+    {
+      name: "an unknown type nested in an array in a struct",
+      schema: { struct: { amounts: { array: { type: "u65", len: 2 } } } },
+      error: 'Schema is invalid: Invalid schema: "u65"',
+    },
+  ];
+  it.each(invalidSchemas)("refuses to write with $name as the schema", ({ schema, error }) => {
+    expect(() => compactSerialize(schema, 0)).toThrow(TypeError);
+    expect(() => compactSerialize(schema, 0)).toThrow(error);
+  });
+  it.each(invalidSchemas)("refuses to read with $name as the schema", ({ schema, error }) => {
+    expect(() => compactDeserialize(schema, Uint8Array.of(0, 0, 1))).toThrow(TypeError);
+    expect(() => compactDeserialize(schema, Uint8Array.of(0, 0, 1))).toThrow(error);
   });
   it.each([-1, 0, 1, 1.5, Number.NaN])("rejects invalid output length %s", (length) => {
     expect(() => compactSerialize("u16", 7, length)).toThrow(RangeError);

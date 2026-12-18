@@ -149,12 +149,13 @@ describe("compiled Compact serialisation compatibility", () => {
     expect(pureCircuits.dePaddedResult(bytes)).toEqual({ ok: true, amount: 7n });
     expect(compactDeserialize(RESULT, bytes)).toEqual({ ok: true, amount: 7n });
   });
-  const outOfRange: {
+  const unwritable: {
     name: string;
     schema: Schema;
     value: CompactValue;
     circuit: () => void;
     circuitError: string;
+    refusal: typeof RangeError | typeof TypeError;
   }[] = [
     {
       name: "Uint<8> maximum + 1",
@@ -162,6 +163,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: 256,
       circuit: () => pureCircuits.serU8(256n),
       circuitError: "expected value of type Uint<0..256>",
+      refusal: RangeError,
     },
     {
       name: "Uint<8> -1",
@@ -169,6 +171,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: -1,
       circuit: () => pureCircuits.serU8(-1n),
       circuitError: "expected value of type Uint<0..256>",
+      refusal: RangeError,
     },
     {
       name: "Uint<16> maximum + 1",
@@ -176,6 +179,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: 65536,
       circuit: () => pureCircuits.serU16(65536n),
       circuitError: "expected value of type Uint<0..65536>",
+      refusal: RangeError,
     },
     {
       name: "Uint<16> -1",
@@ -183,6 +187,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: -1,
       circuit: () => pureCircuits.serU16(-1n),
       circuitError: "expected value of type Uint<0..65536>",
+      refusal: RangeError,
     },
     {
       name: "Uint<32> maximum + 1",
@@ -190,6 +195,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: 2 ** 32,
       circuit: () => pureCircuits.serU32(1n << 32n),
       circuitError: "expected value of type Uint<0..4294967296>",
+      refusal: RangeError,
     },
     {
       name: "Uint<32> -1",
@@ -197,6 +203,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: -1,
       circuit: () => pureCircuits.serU32(-1n),
       circuitError: "expected value of type Uint<0..4294967296>",
+      refusal: RangeError,
     },
     {
       name: "Uint<64> maximum + 1",
@@ -204,6 +211,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: 1n << 64n,
       circuit: () => pureCircuits.serU64(1n << 64n),
       circuitError: "expected value of type Uint<0..18446744073709551616>",
+      refusal: RangeError,
     },
     {
       name: "Uint<64> -1",
@@ -211,6 +219,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: -1n,
       circuit: () => pureCircuits.serU64(-1n),
       circuitError: "expected value of type Uint<0..18446744073709551616>",
+      refusal: RangeError,
     },
     {
       name: "Uint<128> maximum + 1",
@@ -218,6 +227,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: 1n << 128n,
       circuit: () => pureCircuits.serU128(1n << 128n),
       circuitError: "expected value of type Uint<0..340282366920938463463374607431768211456>",
+      refusal: RangeError,
     },
     {
       name: "Uint<128> -1",
@@ -225,6 +235,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: -1n,
       circuit: () => pureCircuits.serU128(-1n),
       circuitError: "expected value of type Uint<0..340282366920938463463374607431768211456>",
+      refusal: RangeError,
     },
     {
       name: "a struct member past Uint<128>",
@@ -232,6 +243,7 @@ describe("compiled Compact serialisation compatibility", () => {
       value: { ok: true, amount: 1n << 128n },
       circuit: () => pureCircuits.serResult({ ok: true, amount: 1n << 128n }),
       circuitError: "expected value of type struct Result",
+      refusal: RangeError,
     },
     {
       name: "a Vector element past Uint<16>",
@@ -239,13 +251,24 @@ describe("compiled Compact serialisation compatibility", () => {
       value: [1, 65536, 2],
       circuit: () => pureCircuits.serVector([1n, 65536n, 2n]),
       circuitError: "expected value of type Vector<3, Uint<0..65536>>",
+      refusal: RangeError,
+    },
+    {
+      name: "a decimal string for Uint<64>",
+      schema: "u64",
+      value: "18446744073709551616",
+      // @ts-expect-error -- the compiled circuit's own type check is what this row exercises.
+      circuit: () => pureCircuits.serU64("18446744073709551616"),
+      circuitError:
+        "expected value of type Uint<0..18446744073709551616> but received '18446744073709551616'",
+      refusal: TypeError,
     },
   ];
-  it.each(outOfRange)(
+  it.each(unwritable)(
     "refuses to write $name, as the compiled serialize does",
-    ({ schema, value, circuit, circuitError }) => {
+    ({ schema, value, circuit, circuitError, refusal }) => {
       expect(circuit).toThrow(circuitError);
-      expect(() => compactSerialize(schema, value)).toThrow(RangeError);
+      expect(() => compactSerialize(schema, value)).toThrow(refusal);
     },
   );
   it("records the limits of the supported subset", () => {
