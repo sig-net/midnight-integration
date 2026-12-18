@@ -216,3 +216,23 @@ export pure circuit assertTronTriggerSmartContractTxParamsV1_2(
 ): [] {
   assertTronTriggerSmartContractTxParamsV1<2>(txParams);
 }
+
+// ---- Raw layout oracles (tests only) ----------------------------------------
+// Pin the raw codecs of compact-descriptors.ts against compactc's own layout of
+// a struct (with a ContractAddress member) and a tuple, version bytes included.
+
+export pure circuit serializeRequestIdPreimageV1(preimage: RequestIdPreimageV1): Bytes<165> {
+  return serialize<RequestIdPreimageV1, 165>(preimage);
+}
+
+export pure circuit deserializeRequestIdPreimageV1(bytes: Bytes<165>): RequestIdPreimageV1 {
+  return deserialize<RequestIdPreimageV1, 165>(bytes);
+}
+
+export pure circuit serializeDomainFieldBytes32(value: [HashDomain, Field, Bytes<32>]): Bytes<67> {
+  return serialize<[HashDomain, Field, Bytes<32>], 67>(value);
+}
+
+export pure circuit deserializeDomainFieldBytes32(bytes: Bytes<67>): [HashDomain, Field, Bytes<32>] {
+  return deserialize<[HashDomain, Field, Bytes<32>], 67>(bytes);
+}
