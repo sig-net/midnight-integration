@@ -5,8 +5,9 @@
 # secret.
 #
 # The wallet needs faucet-funded NIGHT and nothing else: the deploy flow
-# registers that NIGHT for dust generation and waits for the first spendable
-# DUST itself.
+# registers that NIGHT for dust generation and submits nothing until the
+# wallet's DUST covers the deploy's whole fee, balancing included, waiting
+# while it generates.
 #
 # The preprod and mainnet environments also carry a BLOCKFROST_PROJECT_ID
 # secret, the token of a Blockfrost project for that network: Blockfrost

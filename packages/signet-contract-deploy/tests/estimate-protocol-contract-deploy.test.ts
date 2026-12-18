@@ -1,3 +1,4 @@
+import * as ledger from "@midnightntwrk/ledger-v9";
 import { WalletError } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,8 @@ import {
   type DeployTransactionBuilder,
   estimateProtocolContractDeploy,
 } from "../src/deploy-protocol-contract.ts";
+import { formatNightToGenerateDust } from "../src/plumbing/dust-generation.ts";
+import { formatNightToGenerateFeeBeforeBalancing } from "../src/plumbing/funding.ts";
 import { getMidnightNodeConfig } from "../src/plumbing/midnight-node-config.ts";
 import {
   deriveAccountKeys,
@@ -16,6 +19,9 @@ import {
 } from "../src/plumbing/wallet.ts";
 
 afterEach(() => vi.restoreAllMocks());
+
+const ESTIMATE_ONLY_LINE =
+  "estimate only (DEPLOY_ESTIMATE_ONLY=1): signet-signer was not deployed and nothing was submitted";
 
 // A deployer holding NIGHT and no DUST, whose deploy is priced at 300 SPECKs
 // before balancing.
@@ -77,6 +83,12 @@ describe("estimateProtocolContractDeploy", () => {
       balancedFee: 350n,
       funding: { addresses: deriveAddresses(keys, "preview"), night: 7n, dust: 0n },
     });
+    expect(vi.mocked(console.log).mock.calls.slice(-4)).toStrictEqual([
+      ["fee before balancing: 0.0000000000003 DUST for 1 transaction"],
+      ["estimated fee, balancing included: 0.00000000000035 DUST for 1 transaction"],
+      [formatNightToGenerateDust(350n, ledger.LedgerParameters.initialParameters().dust)],
+      [ESTIMATE_ONLY_LINE],
+    ]);
     expect(facade.estimateTransactionFee).toHaveBeenCalledOnce();
     expect(facade.registerNightUtxosForDustGeneration).not.toHaveBeenCalled();
     expect(facade.transferTransaction).not.toHaveBeenCalled();
@@ -111,6 +123,17 @@ describe("estimateProtocolContractDeploy", () => {
       feeBeforeBalancing: 300n,
       funding: { addresses: deriveAddresses(keys, "preview"), night: 7n, dust: 0n },
     });
+    expect(vi.mocked(console.log).mock.calls.slice(-4)).toStrictEqual([
+      ["fee before balancing: 0.0000000000003 DUST for 1 transaction"],
+      [
+        "estimated fee, balancing included: not priced, because this wallet's DUST does not cover it. Balancing adds its own fee to the fee before balancing.",
+      ],
+      [formatNightToGenerateFeeBeforeBalancing(300n)],
+      [ESTIMATE_ONLY_LINE],
+    ]);
+    expect(formatNightToGenerateFeeBeforeBalancing(300n)).toMatch(
+      /^computed from the fee before balancing, so balancing is extra:\n/,
+    );
     expect(facade.estimateTransactionFee).toHaveBeenCalledOnce();
     expect(facade.registerNightUtxosForDustGeneration).not.toHaveBeenCalled();
     expect(facade.balanceUnprovenTransaction).not.toHaveBeenCalled();
