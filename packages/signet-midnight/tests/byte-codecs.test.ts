@@ -1,7 +1,7 @@
 // Unit tests for the byte codecs: hex strings and the little-endian and
 // big-endian fixed-width integer encodings.
 
-import { maxField } from "@midnight-ntwrk/compact-runtime";
+import { maxField } from "@midnightntwrk/compact-runtime-v1";
 import { describe, expect, it } from "vitest";
 
 import {

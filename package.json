@@ -59,8 +59,9 @@
     "typescript-eslint": "^8.66.0"
   },
   "resolutions": {
-    "@midnightntwrk/ledger-v9": "1.0.1",
-    "@midnightntwrk/onchain-runtime-v4": "4.0.1",
-    "@midnightntwrk/wallet-sdk-address-format": "4.0.0"
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
+    "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
+    "effect": "3.22.6"
   }
 }

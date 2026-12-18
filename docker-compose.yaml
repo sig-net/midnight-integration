@@ -2,15 +2,15 @@
 # indexer + proof server), a local EVM dev chain, a local Tron dev chain,
 # and the fakenet MPC responder. `docker compose up -d`.
 #
-# The three midnight image tags are a MATCHED SET on the ledger-9 line: the
-# release set Midnight mainnet runs (node 2.1.101, indexer 4.4.101, proof
-# server 9.0.1), paired with the npm @midnightntwrk/ledger-v9 version the
-# workspace resolves (1.0.1, the ledger 9.1.0.1 patch proof server 9.0.1
-# ships). Never bump one alone: move the set together with the npm stack.
+# The three midnight image tags are a MATCHED SET on the ledger-9 line (node
+# 2.1.300, indexer 4.4.200, proof server 9.0.2), paired with compactc
+# 0.38.0-rc.1 and the npm @midnightntwrk/ledger-v9 version the workspace
+# resolves (1.0.2). Never bump one alone: move the set together with the npm
+# stack.
 services:
   proof-server:
     container_name: 'midnight-proof-server'
-    image: 'midnightntwrk/proof-server:9.0.1'
+    image: 'midnightntwrk/proof-server:9.0.2'
     command: ['midnight-proof-server -v']
     ports:
       - '127.0.0.1:6300:6300'
@@ -20,7 +20,7 @@ services:
   indexer:
     # Must decode MIP-0002 `Misc` contract events, which the signet event reader queries.
     container_name: 'midnight-indexer'
-    image: 'midnightntwrk/indexer-standalone:4.4.101'
+    image: 'midnightntwrk/indexer-standalone:4.4.200'
     # It exits when it starts before the node has produced block 1.
     restart: 'unless-stopped'
     ports:
@@ -41,7 +41,7 @@ services:
 
   node:
     container_name: 'midnight-node'
-    image: 'midnightntwrk/midnight-node:2.1.101'
+    image: 'midnightntwrk/midnight-node:2.1.300'
     ports:
       - '127.0.0.1:9944:9944'
     environment:
@@ -89,7 +89,7 @@ services:
     # starts this service. Manual equivalent (and the FAKENET_MANAGED=0 path):
     #   docker compose --profile fakenet up -d --force-recreate fakenet
     container_name: 'fakenet-responder'
-    image: '${FAKENET_IMAGE:-ghcr.io/sig-net/fakenet:0.47.0}'
+    image: '${FAKENET_IMAGE:-ghcr.io/sig-net/fakenet:0.48.0}'
     profiles: ['fakenet']
     depends_on:
       indexer:

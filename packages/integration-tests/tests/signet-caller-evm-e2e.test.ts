@@ -112,7 +112,8 @@ const session = createCallerE2eSession(env);
 
 // TS mirrors of the contract-fixed output schema literals (the submit stage
 // pins them against the live ledger record). The respond bytes derive from
-// these: a bool is 1 byte, a uint256 its 32 bytes in little-endian order.
+// these: the two version bytes, then a bool as 1 byte and a uint256 as its
+// 32 bytes in little-endian order.
 const BOOL_ABI_SCHEMA: EvmSchemaField[] = [{ name: "success", type: "bool" }];
 const BOOL_UINT_ABI_SCHEMA: EvmSchemaField[] = [
   { name: "success", type: "bool" },
@@ -201,7 +202,7 @@ const METHODS: EvmMethodCase[] = [
     map: "signBidirectionalEventMap",
     requestsIndexField: 3,
     outputSchema: BOOL_ABI_SCHEMA,
-    outcome: { kind: OutputKind.executed, expectedDecoded: { success: true }, packedWidth: 1 },
+    outcome: { kind: OutputKind.executed, expectedDecoded: { success: true }, packedWidth: 3 },
     resumeEnvVar: "CALLER_EVM_REQUEST_ID_ISEVEN",
     submit: (context, evmNonce, to) =>
       context.caller.callTx.submitIsEvenRequest(
@@ -224,7 +225,7 @@ const METHODS: EvmMethodCase[] = [
     outcome: {
       kind: OutputKind.executed,
       expectedDecoded: { success: true, amount: 42n },
-      packedWidth: 33,
+      packedWidth: 35,
     },
     settlement: {
       description: "the amount checkAndDouble returned, narrowed to Uint<128> in-circuit",

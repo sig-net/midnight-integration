@@ -2,7 +2,7 @@ import {
   type CompactType,
   transientHash,
   upgradeFromTransient,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 
 import {
   BOOLEAN,

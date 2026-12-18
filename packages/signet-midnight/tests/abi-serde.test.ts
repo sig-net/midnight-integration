@@ -614,7 +614,7 @@ describe("evmTraceOutputFromTronReceipt: the MPC's reading of a solidified recei
       contractResult: [ABI_FALSE_WORD],
       receipt: { result: "SUCCESS" },
     });
-    expect(executedEvmRespondOutput(schema, true, trace)).toEqual(new Uint8Array([0]));
+    expect(executedEvmRespondOutput(schema, true, trace)).toEqual(new Uint8Array([0, 0, 0]));
     expect(() =>
       executedEvmRespondOutput(
         schema,
@@ -692,7 +692,7 @@ const BOOL_UINT_ABI_SCHEMA: EvmSchemaField[] = [
   { name: "amount", type: "uint256" },
 ];
 
-/** The 32 little-endian bytes of `value`: the Borsh integer byte order, the ABI word reversed. */
+/** The 32 little-endian bytes of `value`: the Compact integer byte order, the ABI word reversed. */
 const word = (value: bigint): number[] =>
   Array.from(ethers.getBytes(ethers.toBeHex(value, 32))).reverse();
 
@@ -700,19 +700,19 @@ const word = (value: bigint): number[] =>
 // deriveRespondSchema / respondOutputWidth / unsupportedEvmOutputFields
 // ===========================================================================
 
-describe("deriveRespondSchema: the Borsh struct an output schema derives", () => {
+describe("deriveRespondSchema: the struct an output schema derives", () => {
   const cases: {
     name: string;
     schema: EvmSchemaField[];
     derived: ReturnType<typeof deriveRespondSchema>;
     width: number;
   }[] = [
-    { name: "bool", schema: BOOL_ABI_SCHEMA, derived: { struct: { success: "bool" } }, width: 1 },
+    { name: "bool", schema: BOOL_ABI_SCHEMA, derived: { struct: { success: "bool" } }, width: 3 },
     {
       name: "bool + uint256",
       schema: BOOL_UINT_ABI_SCHEMA,
       derived: { struct: { success: "bool", amount: { array: { type: "u8", len: 32 } } } },
-      width: 33,
+      width: 35,
     },
     {
       name: "bytes4 + bytes32",
@@ -726,15 +726,15 @@ describe("deriveRespondSchema: the Borsh struct an output schema derives", () =>
           hash: { array: { type: "u8", len: 32 } },
         },
       },
-      width: 36,
+      width: 38,
     },
     {
       name: "address",
       schema: [{ name: "to", type: "address" }],
       derived: { struct: { to: { array: { type: "u8", len: 20 } } } },
-      width: 20,
+      width: 22,
     },
-    { name: "empty", schema: [], derived: { struct: {} }, width: 0 },
+    { name: "empty", schema: [], derived: { struct: {} }, width: 2 },
   ];
 
   it.each(cases)("$name", ({ schema, derived, width }) => {
@@ -770,7 +770,9 @@ describe("deriveRespondSchema: the Borsh struct an output schema derives", () =>
       "_1",
       "a",
     ]);
-    expect(hex(serializeRespondOutput(schema, { z9: true, _1: "0xab", a: false }))).toBe("01ab00");
+    expect(hex(serializeRespondOutput(schema, { z9: true, _1: "0xab", a: false }))).toBe(
+      "000001ab00",
+    );
   });
 });
 
@@ -844,8 +846,8 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
         coder.encode(["bool", "uint256"], [true, amount]),
       );
       const bytes = serializeRespondOutput(BOOL_UINT_ABI_SCHEMA, output);
-      expect(bytes).toHaveLength(33);
-      expect(bytes).toEqual(Uint8Array.from([1, ...word(amount)]));
+      expect(bytes).toHaveLength(35);
+      expect(bytes).toEqual(Uint8Array.from([0, 0, 1, ...word(amount)]));
     },
   );
 
@@ -855,7 +857,7 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
     { name: "NUL-padded on-chain bytes", schema: nulPadded(BOOL_UINT_ABI_SCHEMA, 128) },
   ])("accepts the schema as $name", ({ schema }) => {
     expect(serializeRespondOutput(schema, { success: true, amount: 42n })).toEqual(
-      Uint8Array.from([1, ...word(42n)]),
+      Uint8Array.from([0, 0, 1, ...word(42n)]),
     );
   });
 
@@ -865,7 +867,7 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
     { name: "a decimal string", amount: "42" },
   ])("accepts a uint256 as $name", ({ amount }) => {
     expect(serializeRespondOutput(BOOL_UINT_ABI_SCHEMA, { success: true, amount })).toEqual(
-      Uint8Array.from([1, ...word(42n)]),
+      Uint8Array.from([0, 0, 1, ...word(42n)]),
     );
   });
 
@@ -894,7 +896,7 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
     { name: "bytes", value: new Uint8Array(32).fill(0xab) },
   ])("carries bytes32 given as $name", ({ value }) => {
     expect(serializeRespondOutput([{ name: "hash", type: "bytes32" }], { hash: value })).toEqual(
-      new Uint8Array(32).fill(0xab),
+      Uint8Array.from([0, 0, ...new Uint8Array(32).fill(0xab)]),
     );
   });
 
@@ -904,7 +906,7 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
     { name: "bytes", value: ethers.getBytes(ADDRESS) },
   ])("carries an address given as $name, in wire byte order", ({ value }) => {
     expect(serializeRespondOutput([{ name: "to", type: "address" }], { to: value })).toEqual(
-      ethers.getBytes(ADDRESS),
+      Uint8Array.from([0, 0, ...ethers.getBytes(ADDRESS)]),
     );
   });
 
@@ -914,7 +916,7 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
       coder.encode(["address"], [ADDRESS]),
     );
     expect(serializeRespondOutput([{ name: "to", type: "address" }], output)).toEqual(
-      ethers.getBytes(ADDRESS),
+      Uint8Array.from([0, 0, ...ethers.getBytes(ADDRESS)]),
     );
   });
 
@@ -936,8 +938,8 @@ describe("serializeRespondOutput: ABI values to the attested bytes", () => {
     );
   });
 
-  it("serialises an empty schema to no bytes", () => {
-    expect(serializeRespondOutput([], {})).toEqual(new Uint8Array(0));
+  it("serialises an empty schema to the two version bytes", () => {
+    expect(serializeRespondOutput([], {})).toEqual(Uint8Array.from([0, 0]));
   });
 });
 
@@ -952,32 +954,32 @@ const EMPTY_RETURN: EvmTraceOutput = { kind: EvmTraceOutputKind.Output, returnDa
 describe("executedEvmRespondOutput: the attested output of an executed transaction", () => {
   it.each([
     {
-      name: "a plain transfer under an empty schema attests an empty output",
+      name: "a plain transfer under an empty schema attests the two version bytes",
       schema: [],
       call: false,
       trace: NOT_TRACED,
-      expected: "",
+      expected: "0000",
     },
     {
-      name: "a call without return data under an empty schema attests an empty output",
+      name: "a call without return data under an empty schema attests the two version bytes",
       schema: [],
       call: true,
       trace: NO_RETURN_DATA,
-      expected: "",
+      expected: "0000",
     },
     {
-      name: "a call with empty return data under an empty schema attests an empty output",
+      name: "a call with empty return data under an empty schema attests the two version bytes",
       schema: [],
       call: true,
       trace: EMPTY_RETURN,
-      expected: "",
+      expected: "0000",
     },
     {
       name: "a bool result",
       schema: BOOL_ABI_SCHEMA,
       call: true,
       trace: { kind: EvmTraceOutputKind.Output, returnData: coder.encode(["bool"], [false]) },
-      expected: "00",
+      expected: "000000",
     },
     {
       name: "a bool and a uint256 result",
@@ -987,14 +989,14 @@ describe("executedEvmRespondOutput: the attested output of an executed transacti
         kind: EvmTraceOutputKind.Output,
         returnData: coder.encode(["bool", "uint256"], [true, 42n]),
       },
-      expected: "01" + "2a" + "00".repeat(31),
+      expected: "0000" + "01" + "2a" + "00".repeat(31),
     },
     {
       name: "an address result, the 20 wire bytes",
       schema: [{ name: "to", type: "address" }],
       call: true,
       trace: { kind: EvmTraceOutputKind.Output, returnData: coder.encode(["address"], [ADDRESS]) },
-      expected: ADDRESS.slice(2),
+      expected: "0000" + ADDRESS.slice(2),
     },
     {
       name: "a uint256 at the type's maximum, carried whole",
@@ -1004,7 +1006,7 @@ describe("executedEvmRespondOutput: the attested output of an executed transacti
         kind: EvmTraceOutputKind.Output,
         returnData: coder.encode(["bool", "uint256"], [true, (1n << 256n) - 1n]),
       },
-      expected: "01" + "ff".repeat(32),
+      expected: "0000" + "01" + "ff".repeat(32),
     },
     {
       name: "a bytes4 result, zero-padded as the ABI requires",
@@ -1014,7 +1016,7 @@ describe("executedEvmRespondOutput: the attested output of an executed transacti
         kind: EvmTraceOutputKind.Output,
         returnData: coder.encode(["bytes4"], ["0xdeadbeef"]),
       },
-      expected: "deadbeef",
+      expected: "0000" + "deadbeef",
     },
     {
       name: "return data with words past the declared fields",
@@ -1024,7 +1026,7 @@ describe("executedEvmRespondOutput: the attested output of an executed transacti
         kind: EvmTraceOutputKind.Output,
         returnData: coder.encode(["bool", "uint256"], [true, 7n]),
       },
-      expected: "01",
+      expected: "0000" + "01",
     },
   ])("$name", ({ schema, call, trace, expected }) => {
     expect(hex(executedEvmRespondOutput(schema, call, trace))).toBe(expected);
@@ -1196,7 +1198,7 @@ describe("checkCanonicalReturnData: bool words", () => {
   it.each([0, 1])("accepts a last byte of %i", (last) => {
     expect(
       hex(executedEvmRespondOutput(BOOL_ABI_SCHEMA, true, returned(wordWithByte(31, last)))),
-    ).toBe(last.toString(16).padStart(2, "0"));
+    ).toBe("0000" + last.toString(16).padStart(2, "0"));
   });
 
   it.each(Array.from({ length: 254 }, (_, i) => i + 2))("refuses a last byte of %i", (last) => {
@@ -1221,7 +1223,7 @@ describe("checkCanonicalReturnData: address words", () => {
 
   it("accepts any 20 low bytes", () => {
     expect(hex(executedEvmRespondOutput(schema, true, returned(abiWord("ff".repeat(20)))))).toBe(
-      "ff".repeat(20),
+      "0000" + "ff".repeat(20),
     );
   });
 
@@ -1242,7 +1244,9 @@ describe("checkCanonicalReturnData: bytesN words", () => {
   it.each(sizes)("accepts bytes%i filled to exactly N bytes", (n) => {
     const schema: EvmSchemaField[] = [{ name: "b", type: `bytes${String(n)}` }];
     const word = "ff".repeat(n) + "00".repeat(32 - n);
-    expect(hex(executedEvmRespondOutput(schema, true, returned(word)))).toBe("ff".repeat(n));
+    expect(hex(executedEvmRespondOutput(schema, true, returned(word)))).toBe(
+      "0000" + "ff".repeat(n),
+    );
   });
 
   it.each(sizes.filter((n) => n < 32))("refuses bytes%i with its first padding byte set", (n) => {
@@ -1263,7 +1267,9 @@ describe("checkCanonicalReturnData: bytesN words", () => {
 
   it("bytes32 has no padding, so every word is canonical", () => {
     const schema: EvmSchemaField[] = [{ name: "b", type: "bytes32" }];
-    expect(hex(executedEvmRespondOutput(schema, true, returned(filled(0xff))))).toBe(filled(0xff));
+    expect(hex(executedEvmRespondOutput(schema, true, returned(filled(0xff))))).toBe(
+      "0000" + filled(0xff),
+    );
   });
 });
 
@@ -1272,7 +1278,7 @@ describe("checkCanonicalReturnData: uint256 words and data shape", () => {
 
   it("accepts every uint256 word", () => {
     for (const byte of [0x00, 0x01, 0x7f, 0x80, 0xff]) {
-      expect(executedEvmRespondOutput(uint, true, returned(filled(byte)))).toHaveLength(32);
+      expect(executedEvmRespondOutput(uint, true, returned(filled(byte)))).toHaveLength(34);
     }
   });
 
@@ -1324,7 +1330,7 @@ describe("checkCanonicalReturnData: uint256 words and data shape", () => {
           returned(abiWord("1"), filled(0xff), wordWithByte(0, 0x80), filled(0x02)),
         ),
       ),
-    ).toBe("01");
+    ).toBe("0000" + "01");
   });
 
   it("blames the field whose word is dirty, by position", () => {
@@ -1341,7 +1347,7 @@ describe("checkCanonicalReturnData: uint256 words and data shape", () => {
       filled(0xff),
     ];
     expect(hex(executedEvmRespondOutput(schema, true, returned(...clean)))).toBe(
-      "01" + "11".repeat(20) + "deadbeef" + "ff".repeat(32),
+      "0000" + "01" + "11".repeat(20) + "deadbeef" + "ff".repeat(32),
     );
     const dirtyAt = (index: number, word: string): string[] =>
       clean.map((w, i) => (i === index ? word : w));

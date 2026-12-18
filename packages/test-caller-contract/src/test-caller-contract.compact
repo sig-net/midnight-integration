@@ -234,7 +234,7 @@ export circuit submitSignatureRequest(
 // lockstep-checked against ethers in the e2e. The output schema is the
 // same exact-width single bool as submitSignatureRequest's, so the request
 // SHARES the field-3 map and its responses verify via verifyResponse
-// (attested output: 1 byte).
+// (attested output: 3 bytes, the two version bytes then the bool).
 export circuit submitIsEvenRequest(
   evmNonce: Uint<64>,
   keyVersion: Uint<8>,
@@ -296,8 +296,8 @@ export circuit submitIsEvenRequest(
 // against ethers in the e2e. The ABI output schema is bool + uint256 (69
 // bytes), so the request lives in the field-6 map (named in the
 // notification) and its responses verify via verifyCheckAndDoubleResponse
-// (attested output: a 1-byte bool then the uint256 as 32 little-endian bytes,
-// 33 bytes).
+// (attested output: the two version bytes, a 1-byte bool, then the uint256
+// as 32 little-endian bytes, 35 bytes).
 export circuit submitCheckAndDoubleRequest(
   evmNonce: Uint<64>,
   keyVersion: Uint<8>,
@@ -418,8 +418,8 @@ export circuit submitRevertIfRequest(
 
 // The Compact mirror of the single-bool output schema
 // ("[{\"name\":\"success\",\"type\":\"bool\"}]"): the MPC serialises the decoded
-// EVM output as this struct (1 byte), and verifyResponse reads it back with
-// the stdlib deserialize.
+// EVM output as this struct (3 bytes with the version bytes), and
+// verifyResponse reads it back with the stdlib deserialize.
 struct BoolResponse {
   success: Boolean;
 }
@@ -430,9 +430,9 @@ struct BoolResponse {
 // request the event names is consumed so it cannot be verified twice. The
 // output width follows from the output schema: the single-bool schema
 // (submitSignatureRequest, submitIsEvenRequest and submitRevertIfRequest)
-// serialises to exactly 1 byte (no padding: the digest commits to the
-// output's exact width and hash, and the target-chain block height beside
-// them). The caller hands the event over in
+// serialises to exactly 3 bytes, the two version bytes then the bool (no
+// padding: the digest commits to the output's exact width and hash, and the
+// target-chain block height beside them). The caller hands the event over in
 // verifyRespondBidirectionalEventV1's circuit-input form (signature scalars
 // byte-reversed off-chain, see that circuit's contract): the attested bytes
 // deserialize into BoolResponse in-circuit and the decoded value gates
@@ -442,7 +442,7 @@ struct BoolResponse {
 // verifyFailureResponse.
 export circuit verifyResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<1>
+  serializedOutput: Bytes<3>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -452,7 +452,7 @@ export circuit verifyResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<1>(
+    verifyRespondBidirectionalEventV1<3>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -467,7 +467,7 @@ export circuit verifyResponse(
   // The output matched the width and hash the signature covers, so the
   // attested bytes can now be unpacked and acted on: deserialize is the
   // compiled builtin, the true inverse of the MPC's off-chain packing.
-  const response = deserialize<BoolResponse, 1>(serializedOutput);
+  const response = deserialize<BoolResponse, 3>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
 
   assert(signBidirectionalEventMap.member(disclosedRequestId), "Request not found");
@@ -476,7 +476,8 @@ export circuit verifyResponse(
 
 // The Compact mirror of the bool + uint256 output schema, one field per
 // schema field: the MPC carries the uint256 whole as 32 little-endian bytes,
-// so the field is Bytes<32> and the struct serialises to 33 bytes.
+// so the field is Bytes<32> and the struct serialises to 35 bytes, the two
+// version bytes included.
 struct CheckAndDoubleResponse {
   success: Boolean;
   amount: Bytes<32>;
@@ -491,7 +492,7 @@ struct CheckAndDoubleResponse {
 // circuits cannot be generic over the output width.
 export circuit verifyCheckAndDoubleResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<33>
+  serializedOutput: Bytes<35>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -501,7 +502,7 @@ export circuit verifyCheckAndDoubleResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<33>(
+    verifyRespondBidirectionalEventV1<35>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -513,7 +514,7 @@ export circuit verifyCheckAndDoubleResponse(
     "Attestation is not an execution"
   );
 
-  const response = deserialize<CheckAndDoubleResponse, 33>(serializedOutput);
+  const response = deserialize<CheckAndDoubleResponse, 35>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
   const amount = checkedTruncationU128(response.amount);
 
@@ -583,7 +584,7 @@ export circuit submitTronRevertIfRequest(
 
 export circuit verifyTronResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<1>
+  serializedOutput: Bytes<3>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -593,7 +594,7 @@ export circuit verifyTronResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<1>(
+    verifyRespondBidirectionalEventV1<3>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -605,7 +606,7 @@ export circuit verifyTronResponse(
     "Attestation is not an execution"
   );
 
-  const response = deserialize<BoolResponse, 1>(serializedOutput);
+  const response = deserialize<BoolResponse, 3>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
 
   assert(tronSignBidirectionalEventMap.member(disclosedRequestId), "Request not found");

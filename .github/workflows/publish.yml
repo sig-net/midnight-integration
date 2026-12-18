@@ -84,23 +84,23 @@ jobs:
             echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # compactc 0.36.0 from the toolchain's LF home (LFDT-Minokawa/compact),
+          # compactc 0.38.0-rc.1 from the toolchain's LF home (LFDT-Minokawa/compact),
           # fetched by exact URL and checksum, then adopted by the launcher.
           # Part of the ledger-9 MATCHED SET (see docker-compose.yaml's
           # image-tag comment). Bump it together with the npm stack.
-          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          COMPACTC_DIR="$HOME/.compact/versions/0.38.0-rc.1/x86_64-unknown-linux-musl"
           if [ ! -x "$COMPACTC_DIR/compactc" ]; then
             mkdir -p "$COMPACTC_DIR"
             curl -fsSL --retry 4 -o /tmp/compactc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
-            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_x86_64-unknown-linux-musl.zip
+            echo "b97f13ed58319ab5b57f61570df020a3ef1fdb71e2d78db707974b839e4fab36  /tmp/compactc.zip" | sha256sum -c
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
           # `compact update <ver>` adopts an already-on-disk version without
           # downloading. If the launcher refuses (version not in its
           # channel), wire the default symlinks it would have created.
-          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0-rc.1 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
@@ -225,7 +225,7 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Tests (Borsh compatibility corpus and native types, frozen deps)
+      - name: Tests (compiler corpus replay, version bytes and refusals, frozen deps)
         if: steps.version.outputs.skip != 'true'
         run: cargo test --locked
       - name: Authenticate with crates.io (OIDC, no stored secret)

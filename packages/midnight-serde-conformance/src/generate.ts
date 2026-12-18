@@ -4,13 +4,14 @@ import { CASES } from "./cases.ts";
 import { fixtureIdentity } from "./toolchain.ts";
 
 fixtureIdentity();
-const records = CASES.map(({ name, value, bytes }) => ({
+const records = CASES.map(({ name, value, length, bytes }) => ({
   name,
   value,
+  length,
   hex: Buffer.from(bytes).toString("hex"),
 }));
 writeFileSync(
-  new URL("../corpus/borsh-corpus.json", import.meta.url),
+  new URL("../corpus/compact-corpus.json", import.meta.url),
   JSON.stringify(
     records,
     (_key, value: object | string | number | bigint | boolean | null) =>

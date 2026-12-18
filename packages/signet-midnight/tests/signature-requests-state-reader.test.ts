@@ -11,7 +11,7 @@ import {
   CompactTypeUnsignedInteger,
   StateMap,
   StateValue,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import { describe, expect, it } from "vitest";
 
 import {

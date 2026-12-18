@@ -13,7 +13,7 @@
 #
 # Everything is FROZEN: npm deps from the committed yarn.lock (installs run
 # --immutable), and the compact toolchain pinned by exact URL (launcher
-# compact-v0.5.3, compiler compactc 0.36.0). Bump versions deliberately.
+# compact-v0.5.3, compiler compactc 0.38.0-rc.1). Bump versions deliberately.
 #
 # Caches (compact-*, zk-keys-*) are keyed on those pins, and the cargo-*
 # caches on a crate's Cargo.lock and rust-toolchain.toml, so a hit only skips
@@ -83,7 +83,7 @@ jobs:
           path: |
             ~/.compact
             ~/.local/bin/compact
-          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.36.0
+          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.38.0-rc.1
       - name: Install the compact toolchain (pinned launcher + compiler, per AGENTS.md)
         run: |
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
@@ -96,20 +96,20 @@ jobs:
             echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # compactc 0.36.0, fetched by exact URL and checksum, then adopted by
+          # compactc 0.38.0-rc.1, fetched by exact URL and checksum, then adopted by
           # the launcher. Part of the ledger-9 matched set (see
           # docker-compose.yaml). Bump it with the npm stack.
-          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          COMPACTC_DIR="$HOME/.compact/versions/0.38.0-rc.1/x86_64-unknown-linux-musl"
           if [ ! -x "$COMPACTC_DIR/compactc" ]; then
             mkdir -p "$COMPACTC_DIR"
             curl -fsSL --retry 4 -o /tmp/compactc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
-            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_x86_64-unknown-linux-musl.zip
+            echo "b97f13ed58319ab5b57f61570df020a3ef1fdb71e2d78db707974b839e4fab36  /tmp/compactc.zip" | sha256sum -c
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
           # Adopt the on-disk version. If the launcher refuses, wire its symlinks.
-          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0-rc.1 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
@@ -141,7 +141,7 @@ jobs:
           key: zk-keys-${{ runner.os }}-${{ steps.compact.outputs.version }}-${{ hashFiles('packages/*/src/*.compact', '!packages/signet-responder/src/*.compact') }}
       - name: zk keys (cache miss only), signet-responder zk bundle, lint, build, unit tests
         run: scripts/verify.sh zk
-      - name: Compiler-backed Borsh response sweep
+      - name: Compiler-backed serde response sweep
         if: steps.serde.outputs.changed == 'true'
         run: yarn workspace @midnight-integration/midnight-serde-conformance test:sweep
 
@@ -170,7 +170,7 @@ jobs:
         run: cargo fmt --check
       - name: Clippy (warnings are errors)
         run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Tests (Borsh compatibility corpus and native types, frozen deps)
+      - name: Tests (compiler corpus replay, version bytes and refusals, frozen deps)
         run: cargo test --locked
 
   integration-build:
@@ -195,7 +195,7 @@ jobs:
           path: |
             ~/.compact
             ~/.local/bin/compact
-          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.36.0
+          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.38.0-rc.1
       - name: Install the compact toolchain (pinned launcher + compiler, per AGENTS.md)
         run: |
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
@@ -208,20 +208,20 @@ jobs:
             echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # compactc 0.36.0, fetched by exact URL and checksum, then adopted by
+          # compactc 0.38.0-rc.1, fetched by exact URL and checksum, then adopted by
           # the launcher. Part of the ledger-9 matched set (see
           # docker-compose.yaml). Bump it with the npm stack.
-          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          COMPACTC_DIR="$HOME/.compact/versions/0.38.0-rc.1/x86_64-unknown-linux-musl"
           if [ ! -x "$COMPACTC_DIR/compactc" ]; then
             mkdir -p "$COMPACTC_DIR"
             curl -fsSL --retry 4 -o /tmp/compactc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
-            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_x86_64-unknown-linux-musl.zip
+            echo "b97f13ed58319ab5b57f61570df020a3ef1fdb71e2d78db707974b839e4fab36  /tmp/compactc.zip" | sha256sum -c
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
           # Adopt the on-disk version. If the launcher refuses, wire its symlinks.
-          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0-rc.1 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
@@ -327,7 +327,7 @@ jobs:
           path: |
             ~/.compact
             ~/.local/bin/compact
-          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.36.0
+          key: compact-${{ runner.os }}-launcher0.5.3-compactc0.38.0-rc.1
       - name: Install the compact toolchain (pinned launcher + compiler, per AGENTS.md)
         run: |
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
@@ -340,20 +340,20 @@ jobs:
             echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # compactc 0.36.0, fetched by exact URL and checksum, then adopted by
+          # compactc 0.38.0-rc.1, fetched by exact URL and checksum, then adopted by
           # the launcher. Part of the ledger-9 matched set (see
           # docker-compose.yaml). Bump it with the npm stack.
-          COMPACTC_DIR="$HOME/.compact/versions/0.36.0/x86_64-unknown-linux-musl"
+          COMPACTC_DIR="$HOME/.compact/versions/0.38.0-rc.1/x86_64-unknown-linux-musl"
           if [ ! -x "$COMPACTC_DIR/compactc" ]; then
             mkdir -p "$COMPACTC_DIR"
             curl -fsSL --retry 4 -o /tmp/compactc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
-            echo "7017b6121ebb9d53a562984bca616d143ef84fc7ee18b4da6c3a0a6615cb5e97  /tmp/compactc.zip" | sha256sum -c
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_x86_64-unknown-linux-musl.zip
+            echo "b97f13ed58319ab5b57f61570df020a3ef1fdb71e2d78db707974b839e4fab36  /tmp/compactc.zip" | sha256sum -c
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
           # Adopt the on-disk version. If the launcher refuses, wire its symlinks.
-          compact update 0.36.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0-rc.1 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact

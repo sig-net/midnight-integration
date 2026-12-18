@@ -58,7 +58,7 @@ The protocol is best understood in 5 steps:
       - `failed`: the transaction was finalised and reverted.
       - `unviable`: the transaction can never execute, because a finalised transaction of another request from the same account took its nonce, or, for a Tron request, because its expiration window closed without the transaction landing in a final block.
     - **`blockHeight`**: the height of the finalised target-chain block that settled the verdict, in that chain's own numbering (a slot on Solana).
-    - **`serializedOutput`**: only present under `executed`, and possibly empty. The MPC extracts the output of the transaction execution (if any) and decodes it using the `outputDeserializationSchema` given in the **SignBidirectionalEvent** from step **2.**. It maps the decoded values to Compact-compatible types and serialises them with Borsh against a schema derived from that mapping. The integrating contract reads the result in-circuit with Compact's built-in `deserialize<T, N>(...)`. See [Output Recovery and Serialisation](#output-recovery-and-serialisation) for detail. Under `failed` and `unviable` the output is empty (zero bytes).
+    - **`serializedOutput`**: only present under `executed`. The MPC extracts the output of the transaction execution (if any) and decodes it using the `outputDeserializationSchema` given in the **SignBidirectionalEvent** from step **2.**. It maps the decoded values to Compact-compatible types and serialises them in Midnight's own serialisation, the bytes Compact's `serialize<T, N>` writes: two version bytes, then the values. The integrating contract passes the result unchanged to Compact's built-in `deserialize<T, N>(...)`. See [Output Recovery and Serialisation](#output-recovery-and-serialisation) for detail. Under `failed` and `unviable` the output is empty (zero bytes).
   - The MPC creates the attestation as the ECDSA signature over the **attestation digest**, signed with the integrating contract's own **Response Signing Key** (see [Derived Keys](#derived-keys)). The digest is `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` (see [`calculateSignetAttestationDigestV1`](./packages/signet-midnight/src/Signet.compact#L408) and [`calculateAttestedOutputHashV1`](./packages/signet-midnight/src/Signet.compact#L396)). The digest's inputs are fixed-width, so a reader checks the signature from the event alone. The output hash does not commit to the output's width, so the digest commits to it beside the hash.
   - The output attestation is then made available on Midnight with the MPC calling the [`respondBidirectional`](./packages/signet-responder/src/signet-responder.compact#L54) circuit on the **Sig Network Responder**, emitting a **[RespondBidirectionalEventV1](./packages/signet-midnight/src/Signet.compact#L352)**. The output itself never travels on chain: the event carries the request id, the attested block height, the output kind, the output's byte width, the output hash, the attestation digest and the attesting signature.
 - **5.** The integrating dApp collects the execution output and its attestation and submits both back to the integrating contract, completing the cross chain interaction.
@@ -67,7 +67,7 @@ The protocol is best understood in 5 steps:
     - **`executed`:** the dApp obtains the actual execution output off chain (see [Output Recovery and Serialisation](#output-recovery-and-serialisation): it broadcast the transaction in step **3.**, so it can read the result) and serialises it exactly as the MPC did in step **4.**, running the same rule ([`executedEvmRespondOutput`](./packages/signet-midnight/src/abi-serde.ts) for an EVM chain), so the bytes match the attested ones byte for byte.
     - **`failed` or `unviable`:** there is no output to obtain, and the serialised output is empty, exactly as in step **4.**.
   - It submits the attestation and the reconstructed serialised output to a completing circuit on the integrating contract, which checks the output bytes against the posted width and output hash, recomputes the attestation digest, requires the posted digest to equal it and verifies the MPC's signature in-circuit via [`verifyRespondBidirectionalEventV1`](./packages/signet-midnight/src/Signet.compact#L489) against the response key the contract pinned after deploy (see [Derived Keys](#derived-keys)). All three kinds verify identically, since step **4.** attests each with the same digest construction and key.
-  - The completing circuit settles on the verified `outputKind`: under `executed` the output bytes are the foreign call's return data, decoded and Borsh-serialised (empty when the call returns nothing), to be deserialised in-circuit with `deserialize<T, N>(...)`, and under `failed` (the foreign transaction reverted) or `unviable` (it can never execute) the output is empty. The kind is inside the signed digest, so a post cannot present a failure as a success or a success as a failure: see [Handling Failure](#handling-failure).
+  - The completing circuit settles on the verified `outputKind`: under `executed` the output bytes are the foreign call's return data, decoded and serialised with their version bytes (the two version bytes alone when the call returns nothing), to be passed unchanged to `deserialize<T, N>(...)` in-circuit, and under `failed` (the foreign transaction reverted) or `unviable` (it can never execute) the output is empty. The kind is inside the signed digest, so a post cannot present a failure as a success or a success as a failure: see [Handling Failure](#handling-failure).
 
 ## Output Recovery and Serialisation
 
@@ -101,9 +101,9 @@ The encoding employed for each supported chain:
 
 ### Serialisation for attestation
 
-After recovering and deserialising the execution output, the MPC maps the decoded values to a subset of supported Compact types, then serialises them with Borsh against a schema derived from that mapping. The resulting bytes are readable in-circuit with the Compact standard library's `deserialize<T, N>(...)`.
+After recovering and deserialising the execution output, the MPC maps the decoded values to a subset of supported Compact types, then serialises them as Compact's `serialize<T, N>` does, with `T` the struct derived from that mapping: two version bytes (major and minor, both 0), then each field at its width. The attested output is those bytes, and a contract passes them unchanged to the Compact standard library's `deserialize<T, N>(...)`, with `N` the two version bytes plus the fields' widths. The MPC signs the format the compiler reads, version bytes included, so a contract decodes the attested output with the standard library alone and no circuit reshapes the bytes before decoding.
 
-The schema and the return data must agree. The schema must be empty for an execution that returns no data (a plain transfer, or a contract call without return data), and the attested output is then empty. Otherwise the return data must be canonical ABI: whole words, `bool` 0 or 1, zero high bytes on `address`, zero padding after `bytesN`. Extra trailing words are ignored. Any mismatch is refused and the request stays unanswered. Since `failed` and `unviable` are empty too, a settle circuit routes on the verified `outputKind`, never on the width.
+The schema and the return data must agree. The schema must be empty for an execution that returns no data (a plain transfer, or a contract call without return data), and the attested output is then the two version bytes alone: the serialisation of a value with no fields, so the MPC serialises every executed call by the same rule. Otherwise the return data must be canonical ABI: whole words, `bool` 0 or 1, zero high bytes on `address`, zero padding after `bytesN`. Extra trailing words are ignored. Any mismatch is refused and the request stays unanswered. Under `failed` and `unviable` the output is empty, zero bytes, because those outcomes carry no value and nothing deserialises them. A settle circuit routes on the verified `outputKind`, never on the width.
 
 The supported types and their mappings are specific to the execution chain. The following lists are exhaustive.
 
@@ -115,7 +115,7 @@ The on-chain bytes must be canonical: `[{"name":"...","type":"..."},...]` with n
 
 | ABI type | Compact type | Comment |
 | --- | --- | --- |
-| `uint256` | `Bytes<32>` | The value as 32 little-endian bytes, the byte order of every Borsh and Compact integer (the ABI wire word reversed). To use it as a number, narrow it in-circuit with this SDK's `checkedTruncationU128(x: Bytes<32>): Uint<128>`, which aborts unless the high 16 bytes are zero. |
+| `uint256` | `Bytes<32>` | The value as 32 little-endian bytes, the byte order of every Compact integer (the ABI wire word reversed). To use it as a number, narrow it in-circuit with this SDK's `checkedTruncationU128(x: Bytes<32>): Uint<128>`, which aborts unless the high 16 bytes are zero. |
 | `bool` | `Boolean` | Equivalent. |
 | `address` | `Bytes<20>` | The 20 address bytes in wire order. |
 | `bytesN` | `Bytes<N>` | Fixed lengths only. |
@@ -194,7 +194,7 @@ A failed foreign transaction (one that reverted on chain, or whose nonce another
 
 - **The output kind is the signal.** Every attestation digest `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))` commits to the MPC's verdict, `outputKind`: `executed`, `failed` (the transaction was finalised and reverted) or `unviable` (the transaction can never execute: a finalised transaction of another request from the same account took its nonce, or a Tron request's expiration window closed without the transaction landing in a final block). The **RespondBidirectionalEvent** carries the kind beside the signature, and [`verifyRespondBidirectionalEventV1`](./packages/signet-midnight/src/Signet.compact) recomputes the digest over it, so a post cannot present a failure as a success or a success as a failure.
 - **A failure's output is empty.** Under `failed` and `unviable` the serialised output is zero bytes, and the digest commits to the output's length, so an empty output never verifies over an attestation of a non-empty output. Give the failure settle circuit a `Bytes<0>` output argument and verify at width 0: `verifyRespondBidirectionalEventV1<0>(serializedOutput, respondBidirectionalEvent, mpcResponseKey)`.
-- **Settlement routes on the verified kind.** After verification, assert `respondBidirectionalEvent.outputKind == OutputKind.executed` before deserialising the output, and settle a refund only under `OutputKind.failed` or `OutputKind.unviable`. For a non-empty output schema, Compact's fixed-width `Bytes<n>` arguments keep the two paths apart by type as well: a success attestation only type-fits the schema's packed width, a failure only `Bytes<0>`.
+- **Settlement routes on the verified kind.** After verification, assert `respondBidirectionalEvent.outputKind == OutputKind.executed` before deserialising the output, and settle a refund only under `OutputKind.failed` or `OutputKind.unviable`. Compact's fixed-width `Bytes<n>` arguments keep the two paths apart by type as well: a success attestation only type-fits the schema's width, version bytes included (2 for an empty schema), a failure only `Bytes<0>`.
 
 # Integrator Guide
 
@@ -232,7 +232,7 @@ Set up your contract for integration with the Sig Network MPC's sign bidirection
    COMPACT_PATH=node_modules compact compile src/my-contract.compact src/managed/my-contract
    ```
 
-   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently `compact update 0.36.0`).
+   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently 0.38.0-rc.1, installed as [Installing the Compact compiler](#installing-the-compact-compiler) shows).
 
 3. Declare the required Sig Network protocol state in your ledger (plus recommended deployer identity and initialisation state). The event map can sit at ANY ledger field. Each notification call your contract makes passes the stored request's id beside a notification that carries the map's resolved ledger-tree path (see [The Request Map's Ledger-Tree Path](#the-request-maps-ledger-tree-path)), and the MPC looks the authenticated request up there by that id.
 
@@ -319,7 +319,7 @@ Steps 1 and 5 are circuits on your contract, and steps 2 to 4 are off-chain clie
 The off-chain steps share one `SignetRequestResponseReader` over your contract / Signet responder pair, and the expected signer of the requested transaction (the key the MPC derives for your contract and the request's path, see [Derived Keys](#derived-keys)):
 
 ```ts
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import {
    asciiPadded,
    bytesToHex,
@@ -452,12 +452,12 @@ Keep one reader for the life of the client and poll through it. Per request it r
 
    Verify the signature before trusting the height. Compare it with the `heightAtRequest` snapshot from step 1, then advance `lastSeen` without ever decreasing it. Complete the checks, remove the request and run your application logic in the same transaction so a failure rolls back all of them.
 
-   The width argument is the exact width your output schema derives under the mapping in [Output Recovery and Serialisation](#output-recovery-and-serialisation) (a single `bool` is 1 byte, a `uint256` 32):
+   The width argument is the exact width your output schema derives under the mapping in [Output Recovery and Serialisation](#output-recovery-and-serialisation): the two version bytes plus each field's width, so a single `bool` is 3 bytes and a `bool` with a `uint256` is 35 (`respondOutputWidth` in `@sig-net/midnight` computes it):
 
    ```compact
    assert(initialised == 1, "Not initialised");
    assert(
-      verifyRespondBidirectionalEventV1<1>(serializedOutput, respondBidirectionalEvent, mpcResponseKey),
+      verifyRespondBidirectionalEventV1<3>(serializedOutput, respondBidirectionalEvent, mpcResponseKey),
       "Invalid attestation or output"
    );
    const requestId = disclose(respondBidirectionalEvent.requestId);
@@ -577,7 +577,7 @@ export circuit queueAttestation(respondBidirectionalEvent: RespondBidirectionalE
 
 // Step 5b: complete, once the flush has folded the attestation's height. Callable by
 // anyone here: a real contract adds an ownership check (see the vault).
-export circuit complete(requestId: RequestId, serializedOutput: Bytes<1>): [] {
+export circuit complete(requestId: RequestId, serializedOutput: Bytes<3>): [] {
   assert(initialised == 1, "Not initialised");
   const id = disclose(requestId);
   assert(outputAttestationBuffer.member(id), "Attestation not flushed");
@@ -591,7 +591,7 @@ export circuit complete(requestId: RequestId, serializedOutput: Bytes<1>): [] {
   // declares an empty output, so it is checked at width 0.
   if (record.outputKind == OutputKind.executed) {
     assert(
-      verifyAttestedOutputV1<1>(disclose(serializedOutput), record.serializedOutputLength, record.outputHash),
+      verifyAttestedOutputV1<3>(disclose(serializedOutput), record.serializedOutputLength, record.outputHash),
       "Output does not match the attestation"
     );
     // Run your success handler here.
@@ -715,14 +715,14 @@ const calldata = EvmCalldata<2> {
 
 The readers run the same rules in the other direction. They reject any non-canonical word outright (no silent truncation or coercion).
 
-The builders and readers apply to CALLDATA words only. The serialised output a settle circuit verifies (the explicit `serializedOutput` argument `verifyRespondBidirectionalEventV1` checks against the attested width and hash) is NOT ABI words. It is the Borsh serialisation the MPC derives from the request's output schema under the mapping in [Output Recovery and Serialisation](#output-recovery-and-serialisation): a `bool` is 1 byte, a `uint256` is its value as 32 little-endian bytes, a `bytesN` is N bytes. The circuit reads it with a single stdlib `deserialize<T, N>` call, where `T` is a struct that mirrors the schema field for field in the mapped Compact types and `N` is the sum of their widths. For an ERC20 `transfer`'s `bool` return under a one-field bool schema:
+The builders and readers apply to CALLDATA words only. The serialised output a settle circuit verifies (the explicit `serializedOutput` argument `verifyRespondBidirectionalEventV1` checks against the attested width and hash) is NOT ABI words. It is Midnight's serialisation of the struct the MPC derives from the request's output schema under the mapping in [Output Recovery and Serialisation](#output-recovery-and-serialisation): two version bytes, then each field (a `bool` is 1 byte, a `uint256` is its value as 32 little-endian bytes, a `bytesN` is N bytes). The circuit passes it unchanged to a single stdlib `deserialize<T, N>` call, where `T` is a struct that mirrors the schema field for field in the mapped Compact types and `N` is 2 plus the sum of their widths. For an ERC20 `transfer`'s `bool` return under a one-field bool schema:
 
 ```compact
 struct TransferResult {
   success: Boolean;
 }
 
-const result = deserialize<TransferResult, 1>(serializedOutput);
+const result = deserialize<TransferResult, 3>(serializedOutput);
 assert(result.success, "Remote transfer failed");
 ```
 
@@ -734,7 +734,7 @@ struct CheckAndDoubleResult {
   amount: Bytes<32>;
 }
 
-const result = deserialize<CheckAndDoubleResult, 33>(serializedOutput);
+const result = deserialize<CheckAndDoubleResult, 35>(serializedOutput);
 assert(result.success, "Remote call reported failure");
 const amount = checkedTruncationU128(result.amount);
 ```
@@ -850,13 +850,11 @@ yarn build:signet-midnight    # requires 'yarn compile:signet-midnight'
 Three end to end suites run against the local docker stack. The generic suite drives the smallest possible client (the test caller [contract](./packages/test-caller-contract/src/test-caller-contract.compact)) through the protocol: submit a signature request, get discovered via the signet signer's notification events, receive the MPC signature and check it against the caller's derived account, then verify in-circuit a respond-bidirectional attestation that the suite signs itself with the caller's response key, derived from the setup's MPC root key. The real-EVM suite carries on past signing: it broadcasts the signed call to the local anvil chain, lets the fakenet observe the mined execution and post its attestation, recomputes the attested bytes from the mined call's trace, checks the fakenet's output cache holds the same bytes, picks the attestation that verifies over them, and settles it in-circuit, for an executed call, a reverted one (`failed`) and a request whose nonce another transaction took (`unviable`). The Tron suite does the same on a local Tron chain (TRE): it broadcasts the MPC-signed `TriggerSmartContract` call, lets the fakenet watch the solidified receipt, and settles the attested verdict in-circuit for an executed call, a reverted one (`failed`) and a request that expired unbroadcast (`unviable`). A Tron request carries the same bool output schema as the EVM requests, so the Tron suite also rebuilds the attested byte from the receipt's `contractResult` with `evmTraceOutputFromTronReceipt`. Get them running locally:
 
 1. Ensure you have all of the [prerequisites](#prerequisites) installed.
-2. From the repository root, install workspace dependencies, select the required Compact toolchain explicitly, and compile:
+2. Install the pinned Compact compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows. Then, from the repository root, install workspace dependencies and compile:
    ```sh
    corepack enable
    yarn install
-   compact update 0.36.0        # Exact version required.
-                                # A bare `compact update` installs the
-                                # latest stable, whatever it is.
+   compact compile --version    # 0.38.0-rc.1 (cdf873dcc 2026-12-11)
    yarn compile
    ```
 3. Start the local stack (Midnight node, indexer, proof server, anvil EVM, TRE Tron) with `docker compose up -d`. The fakenet MPC responder is started automatically by the test setup once the signet signer and the responder are deployed.
@@ -901,7 +899,7 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22.13 (24 recommended) | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node, and the repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.36.0 | `compact compile --version` → `0.36.0` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then `compact update 0.36.0` (compiler builds live at [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases)) |
+| Compact toolchain | compiler 0.38.0-rc.1 | `compact compile --version` → `0.38.0-rc.1` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
 | Rust (via rustup) | pinned per crate in `rust-toolchain.toml` | `cargo --version` | [rustup.rs](https://rustup.rs); `yarn compile:zk` builds signet-responder's zk bundle with it |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop (plugin package on Linux) |
@@ -910,20 +908,49 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 
 **NOTE:** the Midnight proof server is quite heavy. It is recommended that you allocate at least 16 GB of RAM to your docker environment, otherwise expect to have to restart the tests as the proof server hangs.
 
+## Installing the Compact compiler
+
+The `compact` launcher 0.5.3 does not list compactc 0.38.0-rc.1, so `compact update 0.38.0-rc.1` on its own fails with `Couldn't find version 0.38.0-rc.1`. Unpack the release archive where the launcher keeps its versions, and `compact update` then makes it the default. Set `COMPACTC_TARGET` to your platform's archive suffix: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-darwin` or `aarch64-darwin` (the archives are on the [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases/tag/compactc-v0.38.0-rc.1) page):
+
+```sh
+COMPACTC_TARGET=x86_64-unknown-linux-musl
+COMPACTC_DIR="${COMPACT_DIRECTORY:-$HOME/.compact}/versions/0.38.0-rc.1/$COMPACTC_TARGET"
+mkdir -p "$COMPACTC_DIR"
+curl -fsSL -o compactc.zip "https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_$COMPACTC_TARGET.zip"
+unzip -qo compactc.zip -d "$COMPACTC_DIR"
+rm compactc.zip
+compact update 0.38.0-rc.1
+compact compile --version
+```
+
+The last line prints `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default.
+
 ## Matched Set
 
 These versions move together. Bumping one alone produces a stack that compiles but does not interoperate, and the failure is usually silent: a responder that does not recognise a request simply never answers it.
 
+Each component sits at the highest stable version that supports compactc 0.38.0-rc.1, and where no stable version does, at the highest release candidate or unstable build that does. midnight-js `6.0.1-0-pre.51c6c647` and compact-js `6.2.0-rc.0` are the only published builds that bind `@midnightntwrk/compact-runtime-v1` 0.23.0, the runtime the 0.38.0-rc.1 compiler's generated code imports and checks for: the stable midnight-js 6.0.0 and compact-js 6.1.0 bind `@midnight-ntwrk/compact-runtime` 0.22.0. The midnight-js pin is a per-commit snapshot, not a tagged release.
+
+Nothing of the `@sig-net/*` 0.27 line interoperates with this set: its contracts, verifier keys, wire format and package APIs are all incompatible with 0.28's.
+
 | Component | Version | Pinned in |
 | ------- | ------ | ------ |
-| `@sig-net/*` npm packages | 0.27.1-rc.0 | [`packages/*/package.json`](packages) |
-| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.47.0` | [`docker-compose.yaml`](docker-compose.yaml) |
-| Compact compiler | 0.36.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
-| Midnight node | 2.1.101 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight indexer | 4.4.101 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight proof server | 9.0.1 | [`docker-compose.yaml`](docker-compose.yaml) |
-| `@midnightntwrk/ledger-v9` | 1.0.1 | [`package.json`](package.json) resolutions |
-| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.1, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
+| `@sig-net/*` npm packages and the `signet-midnight-serde` crate | 0.28.0-rc.1 | [`packages/*/package.json`](packages), [`packages/midnight-serde-rs/Cargo.toml`](packages/midnight-serde-rs/Cargo.toml) |
+| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.48.0` | [`docker-compose.yaml`](docker-compose.yaml) |
+| Compact compiler | 0.38.0-rc.1 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
+| Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) |
+| Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) |
+| Midnight proof server | 9.0.2 | [`docker-compose.yaml`](docker-compose.yaml) |
+| `@midnightntwrk/compact-runtime-v1` | 0.23.0 | [`packages/*/package.json`](packages), `RUNTIME_VERSION` in [`packages/midnight-serde-conformance/src/toolchain.ts`](packages/midnight-serde-conformance/src/toolchain.ts) |
+| midnight-js (`@midnightntwrk/midnight-js` and its `midnight-js-*` packages) | 6.0.1-0-pre.51c6c647 | [`packages/*/package.json`](packages) |
+| compact-js (`@midnightntwrk/compact-js`, `@midnightntwrk/compact-js-node`) | 6.2.0-rc.0 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json) |
+| `@midnightntwrk/ledger-v9` | 1.0.2 | [`package.json`](package.json) resolutions |
+| `@midnightntwrk/onchain-runtime-v4` | 4.0.2 | [`package.json`](package.json) resolutions |
+| Midnight wallet SDK (`@midnightntwrk/wallet-sdk-*`) | per package, `wallet-sdk-facade` 5.0.1 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json), [`packages/lib/package.json`](packages/lib/package.json), [`package.json`](package.json) resolutions (`wallet-sdk-address-format` 4.0.1) |
+| `effect` | 3.22.6 | [`package.json`](package.json) resolutions |
+| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.2, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
+
+**NOTE:** the real MPC ([sig-net/mpc](https://github.com/sig-net/mpc)) serves contracts built from this set only once it adopts `signet-midnight-serde` 0.28, the crate that writes the attested output in Midnight's serialisation. Until then this set runs against the fakenet MPC responder alone.
 
 **NOTE:** each fakenet release names the `@sig-net` version it was built against ([`fakenet-v*` tags](https://github.com/sig-net/solana-signet-program/tags)). The real-EVM integration flow reads the responder's output cache simulation on port 3040 (mapped by [`docker-compose.yaml`](docker-compose.yaml)), the fakenet twin of the MPC's output storage bucket (see [Output Recovery and Serialisation](#output-recovery-and-serialisation)).
 
@@ -935,9 +962,9 @@ These versions move together. Bumping one alone produces a stack that compiles b
 | [`packages/signet-signer`](packages/signet-signer) | `@sig-net/midnight-signer` | The signet signer: emits unverified request-notification events |
 | [`packages/signet-responder`](packages/signet-responder) | `@sig-net/midnight-responder` | The response contract: `respond` and `respondBidirectional` emit unverified response events, proven with MinoCrab-compiled circuits checked against its Compact source |
 | [`packages/signet-contract-deploy`](packages/signet-contract-deploy) | `@sig-net/midnight-contract-deploy` | Deploy tooling for the signet signer and the responder + the generic deploy/wallet plumbing |
-| [`packages/midnight-serde-ts`](packages/midnight-serde-ts) | `@sig-net/midnight-serde` | Native borsh-js schemas and values, with optional zero padding and documented Compact compatibility |
-| [`packages/midnight-serde-conformance`](packages/midnight-serde-conformance) | repo-private | Compiler-backed fixtures for the documented Borsh-compatible subset and a shared Rust replay corpus |
-| [`packages/midnight-serde-rs`](packages/midnight-serde-rs) | `signet-midnight-serde` (crates.io) | Native Rust Borsh types and derives, with optional zero padding and compiler-backed compatibility fixtures |
+| [`packages/midnight-serde-ts`](packages/midnight-serde-ts) | `@sig-net/midnight-serde` | Midnight's Compact serialisation in TypeScript (`compactSerialize`, `compactDeserialize`): the version bytes, then the value, for a documented type subset |
+| [`packages/midnight-serde-conformance`](packages/midnight-serde-conformance) | repo-private | Checks both serde packages against compactc's own `serialize` and `deserialize`, and records the shared Rust replay corpus |
+| [`packages/midnight-serde-rs`](packages/midnight-serde-rs) | `signet-midnight-serde` (crates.io) | Midnight's Compact serialisation in Rust (`serialize`, `deserialize`): the version bytes, then the value, for the same type subset |
 | [`packages/test-caller-contract`](packages/test-caller-contract) | repo-private | Integration-testing caller contract: submit signature requests, verify the MPC's attestations in-circuit and settle every outcome kind (`executed`, `failed`, `unviable`), the smallest thing that drives the protocol. Testing only, not an integration example |
 | [`packages/test-caller-contract-20-field`](packages/test-caller-contract-20-field) | repo-private | Integration-testing caller contract: the 20-field lockstep fixture proving the raw ledger readers resolve field numbers through the compiler's chunked (>15-field) state layout. Testing only |
 | [`packages/integration-tests`](packages/integration-tests) | repo-private | The three e2e suites, the generic flow (submit → notification → MPC signature → in-circuit verify), the real-EVM flow (broadcast → attestation → in-circuit settlement of every outcome kind) and the Tron flow (the same verdicts on a local Tron chain), against the local docker stack (`docker-compose.yaml`: midnight node/indexer/proof server + anvil EVM + TRE Tron + fakenet MPC responder) |

@@ -13,7 +13,7 @@ import {
   CompactTypeVector,
   transientHash,
   upgradeFromTransient,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import { getAddress, Transaction } from "ethers";
 
 import { bigintToBytes32BE, bytesToHex } from "./byte-codecs.ts";

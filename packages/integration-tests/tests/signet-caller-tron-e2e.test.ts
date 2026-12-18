@@ -79,7 +79,7 @@ const TRON_FEE_LIMIT_SUN = 50_000_000n;
 
 const BROADCAST_VALIDITY_MS = 60n * 60_000n;
 
-// The pinned fakenet (0.47.0) signs a Tron request whatever its window, so the only limit is that
+// The pinned fakenet signs a Tron request whatever its window, so the only limit is that
 // the window closes within the expiry stage's 8-minute poll for the solidified chain to pass it.
 const EXPIRING_VALIDITY_MS = 180_000n;
 
@@ -374,8 +374,8 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller Tron e2e", ()
         }
         expect(
           expectedOutput,
-          "isEven(6) returns true, one byte 0x01; a failure carries no output",
-        ).toEqual(leg.outcome === OutputKind.executed ? Uint8Array.of(1) : EMPTY_OUTPUT);
+          "isEven(6) returns true, the version bytes then 0x01, and a failure carries no output",
+        ).toEqual(leg.outcome === OutputKind.executed ? Uint8Array.of(0, 0, 1) : EMPTY_OUTPUT);
         const rpc = tronRpcUrl(env);
         const reader = session.responseReader(TRON_REQUESTS_INDEX_FIELD);
         const mpcResponseKey = parseSecp256k1PublicKey(requireEnv("MPC_RESPONSE_KEY"));
