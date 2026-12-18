@@ -274,6 +274,18 @@ exception for that specific case.
   to 10, where per-batch overhead dominates a sync. A full DUST sync measured
   209 s at a batch of 10, 80 s at 100 and 72 s at 1000, where one core is
   saturated, so a larger batch buys nothing further.
+- **A deploy calls its wallet fee-ready ONLY after `facade.estimateTransactionFee`
+  succeeded for the transaction it submits.** That estimate is the whole fee:
+  the transaction plus the balancing that pays for it, priced against the
+  wallet's own DUST coins. `facade.calculateTransactionFee` prices the
+  transaction alone and leaves out the fee of the balancing inputs, so its
+  figure is NEVER the DUST a wallet must hold, never the floor that declares a
+  wallet ready, and never reported as a deploy's cost without saying that
+  balancing is extra. The estimate refuses a wallet whose DUST is short with
+  the same insufficient-DUST refusal balancing gives, so the whole fee cannot
+  be priced before the DUST exists: a deploy waits by estimating again, through
+  `awaitBalancedTransactionFee`, and the one readiness sequence every deploy
+  calls is `coverBalancedTransactionFee`.
 - **ALWAYS type.** Every function parameter, return value, variable, and prop must
   have a precise type. Never use `unknown` (and never `any`) as a substitute for
   finding the real type — dig for it in the SDK's type definitions

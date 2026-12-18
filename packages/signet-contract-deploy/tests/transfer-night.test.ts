@@ -102,7 +102,9 @@ describe("transferNight fee retries", () => {
       expect(options.ttl).toEqual(expiry);
       expect(options.tokenKindsToBalance).toEqual(["dust"]);
     }
-    expect(console.warn).toHaveBeenCalledWith("DUST fee balancing failed, retrying:", error);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      `the wallet's DUST does not cover the fee yet, trying again: ${message}`,
+    );
     expect(facade.revert).not.toHaveBeenCalled();
     expect(facade.submitTransaction).toHaveBeenCalledOnce();
   });
