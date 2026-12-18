@@ -2,7 +2,11 @@ import { WalletError } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { coverBalancedTransactionFee, WalletUnfundedError } from "../src/plumbing/funding.ts";
+import {
+  coverBalancedTransactionFee,
+  formatNightToGenerateFeeBeforeBalancing,
+  WalletUnfundedError,
+} from "../src/plumbing/funding.ts";
 import {
   deriveAccountKeys,
   deriveAddresses,
@@ -17,15 +21,19 @@ afterEach(() => {
 
 const SERIALIZED_TRANSACTION = new Uint8Array([1]);
 
-// A wallet holding no NIGHT priced at a 300 SPECK fee before balancing, so
-// ensureFeeReady never registers or waits: it passes or refuses the wallet.
-function setupCover(dustBalance: bigint) {
+// A wallet priced at a 300 SPECK fee before balancing whose NIGHT is all
+// registered, so ensureFeeReady never registers or waits: it passes the
+// wallet, or refuses one that holds no NIGHT.
+function setupCover(dustBalance: bigint, night: bigint) {
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const keys = deriveAccountKeys("01".repeat(32), "preview");
   const dust: Partial<FacadeState["dust"]> = { balance: (): bigint => dustBalance };
-  const unshielded: Partial<FacadeState["unshielded"]> = { balances: {} };
+  const unshielded: Partial<FacadeState["unshielded"]> = {
+    balances: night === 0n ? {} : { ["00".repeat(32)]: night },
+    availableCoins: [],
+  };
   const state = {
     dust: dust as FacadeState["dust"],
     unshielded: unshielded as FacadeState["unshielded"],
@@ -60,7 +68,7 @@ async function dustEstimateRejection(): Promise<unknown> {
 
 describe("coverBalancedTransactionFee", () => {
   it("returns the whole fee the facade estimates, with the TTL submission uses", async () => {
-    const { keys, state, adopted, facade, wallet } = setupCover(1000n);
+    const { keys, state, adopted, facade, wallet } = setupCover(1000n, 7n);
     facade.estimateTransactionFee.mockResolvedValue(350n);
     const expiry = new Date(Date.now() + 30 * 60 * 1000);
 
@@ -74,6 +82,7 @@ describe("coverBalancedTransactionFee", () => {
     );
 
     expect(balancedFee).toBe(350n);
+    expect(console.log).toHaveBeenCalledWith(formatNightToGenerateFeeBeforeBalancing(300n));
     expect(facade.adoptTransaction).toHaveBeenCalledWith(SERIALIZED_TRANSACTION, "Unproven");
     expect(facade.estimateTransactionFee).toHaveBeenCalledExactlyOnceWith(adopted, {
       ttl: expiry,
@@ -83,7 +92,7 @@ describe("coverBalancedTransactionFee", () => {
   });
 
   it("waits out an insufficient-DUST refusal and estimates again", async () => {
-    const { keys, state, facade, wallet } = setupCover(1000n);
+    const { keys, state, facade, wallet } = setupCover(1000n, 7n);
     const refusal = await dustEstimateRejection();
     facade.estimateTransactionFee.mockRejectedValueOnce(refusal).mockResolvedValueOnce(350n);
 
@@ -103,7 +112,7 @@ describe("coverBalancedTransactionFee", () => {
   });
 
   it("throws the uncovered-fee error with nothing balanced, signed or submitted once the budget is spent", async () => {
-    const { keys, state, facade, wallet } = setupCover(1000n);
+    const { keys, state, facade, wallet } = setupCover(1000n, 7n);
     const refusal = await dustEstimateRejection();
     facade.estimateTransactionFee.mockRejectedValue(refusal);
 
@@ -136,7 +145,7 @@ describe("coverBalancedTransactionFee", () => {
   });
 
   it("throws any other estimate failure at once", async () => {
-    const { keys, state, facade, wallet } = setupCover(1000n);
+    const { keys, state, facade, wallet } = setupCover(1000n, 7n);
     // A plain error carrying the dust wallet's wording is not its typed failure.
     const failure = new Error("Insufficient Funds: could not balance dust");
     facade.estimateTransactionFee.mockRejectedValue(failure);
@@ -156,7 +165,7 @@ describe("coverBalancedTransactionFee", () => {
   });
 
   it("refuses a wallet with no NIGHT and less DUST than the fee before balancing without estimating", async () => {
-    const { keys, state, facade, wallet } = setupCover(299n);
+    const { keys, state, facade, wallet } = setupCover(299n, 0n);
 
     await expect(
       coverBalancedTransactionFee(
@@ -174,5 +183,30 @@ describe("coverBalancedTransactionFee", () => {
       ),
     );
     expect(facade.estimateTransactionFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a wallet with no NIGHT whose whole fee the estimate refuses, without waiting", async () => {
+    const { keys, state, facade, wallet } = setupCover(1000n, 0n);
+    facade.estimateTransactionFee.mockRejectedValue(await dustEstimateRejection());
+
+    await expect(
+      coverBalancedTransactionFee(
+        wallet,
+        keys,
+        state,
+        "preview",
+        "https://faucet.example",
+        SERIALIZED_TRANSACTION,
+      ),
+    ).rejects.toEqual(
+      new WalletUnfundedError(
+        deriveAddresses(keys, "preview").unshielded,
+        "https://faucet.example",
+      ),
+    );
+    expect(facade.estimateTransactionFee).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(facade.submitTransaction).not.toHaveBeenCalled();
   });
 });

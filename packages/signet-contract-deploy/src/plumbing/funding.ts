@@ -1,3 +1,6 @@
+import * as ledger from "@midnightntwrk/ledger-v9";
+
+import { formatNightToGenerateDust } from "./dust-generation.ts";
 import { formatDust, formatNight } from "./format-amounts.ts";
 import type { MidnightNodeConfig } from "./midnight-node-config.ts";
 import { isLocalStandaloneNetwork, type NetworkId } from "./network-id.ts";
@@ -7,7 +10,9 @@ import {
   calculateTransactionFeeBeforeBalancing,
   deriveAccountKeys,
   deriveAddresses,
+  estimateBalancedTransactionFee,
   type FacadeState,
+  isInsufficientDust,
   registerNightForDustGeneration,
   transferNight,
   waitForSpendableDust,
@@ -123,11 +128,13 @@ export async function readAccountFunding(
 }
 
 /**
- * A wallet is fee-ready when its spendable DUST covers `minimumDust`.
+ * Whether a wallet's spendable DUST reaches `minimumDust`, which does not show
+ * that it covers a built transaction's whole fee (see
+ * {@link coverBalancedTransactionFee}).
  *
  * @param funding - The wallet's measured funding.
- * @param minimumDust - The spendable DUST that counts as ready, in base units, 1 (any dust at all) by default.
- * @returns Whether the wallet can pay fees right now.
+ * @param minimumDust - The spendable DUST to compare against, in base units, 1 (any dust at all) by default.
+ * @returns Whether the wallet's spendable DUST is at least `minimumDust`.
  */
 export function isFeeReady(funding: AccountFunding, minimumDust = 1n): boolean {
   return funding.dust >= minimumDust;
@@ -160,18 +167,18 @@ export class WalletUnfundedError extends Error {
 }
 
 /**
- * Bring one wallet to fee-ready and return its spendable DUST balance. Fees
- * are paid in DUST, which only generates on NIGHT registered for dust
- * generation, so every unregistered NIGHT UTXO the wallet holds is registered
- * here first, whatever its current dust: a faucet top-up or transfer change
- * arrives unregistered, and leaving it so while older dust lasts would let
- * the wallet's dust generation shrink with every spend. Then a wallet holding
- * at least `minimumDust` of spendable dust returns it, and one without waits
- * until it does: a few blocks for a fresh registration, longer for a
- * multi-transaction budget. A flow about to submit several transactions
- * passes their total fee as `minimumDust`, so a wallet that cannot cover
- * them stops here with the shortfall named and nothing submitted. The facade
- * must be started and synced, and `state` must be its synced state (see
+ * Register a wallet's NIGHT for dust generation and wait until its spendable
+ * DUST reaches `minimumDust`, returning that balance. Fees are paid in DUST,
+ * which only generates on NIGHT registered for dust generation, so every
+ * unregistered NIGHT UTXO the wallet holds is registered here first, whatever
+ * its current dust: a faucet top-up or transfer change arrives unregistered,
+ * and leaving it so while older dust lasts would let the wallet's dust
+ * generation shrink with every spend. Then a wallet holding at least
+ * `minimumDust` of spendable dust returns it, and one without waits until it
+ * does: a few blocks for a fresh registration, longer for a larger amount.
+ * `minimumDust` is a floor, never proof that a transaction's whole fee is
+ * covered (see {@link coverBalancedTransactionFee}). The facade must be
+ * started and synced, and `state` must be its synced state (see
  * `withSyncedWalletFacade` in wallet.ts).
  *
  * @param facade - A started wallet facade for `keys`, which submits the registration.
@@ -216,11 +223,11 @@ export async function ensureFeeReady(
  * Bring a wallet to fee-ready for one serialized unproven transaction and
  * return its whole fee, balancing included. The fee before balancing (see
  * `calculateTransactionFeeBeforeBalancing`) is the floor {@link ensureFeeReady}
- * registers NIGHT for and waits for, and it is also what decides whether a
- * wallet with no NIGHT is unfunded. The whole fee is then estimated, waiting
+ * registers NIGHT for and waits for. The whole fee is then estimated, waiting
  * while DUST generates (see `awaitBalancedTransactionFee`), and the wallet is
- * fee-ready only once that estimate succeeds. Nothing is signed, proved or
- * submitted.
+ * fee-ready only once that estimate succeeds. A wallet with no NIGHT
+ * generates no DUST, so its whole fee gets one estimate with no wait. Nothing
+ * is signed, proved or submitted.
  *
  * @param facade - A started wallet facade for `keys`, which pays the fee.
  * @param keys - The key material of the same wallet. Its keystore signs any NIGHT registration.
@@ -229,8 +236,9 @@ export async function ensureFeeReady(
  * @param faucetUrl - The network's faucet for the no-NIGHT hint, when one is known.
  * @param serializedTransaction - The unproven transaction the wallet is to pay for.
  * @returns The transaction's fee with balancing included, in DUST base units.
- * @throws {WalletUnfundedError} If the wallet holds no NIGHT and less DUST
- *   than the transaction's fee before balancing.
+ * @throws {WalletUnfundedError} If the wallet holds no NIGHT and its DUST
+ *   covers less than the transaction's fee before balancing, or less than its
+ *   whole fee.
  * @throws {Error} If the fee before balancing does not generate in time (see
  *   {@link ensureFeeReady}), or the whole fee is not covered within the
  *   estimate's retry budget.
@@ -248,10 +256,34 @@ export async function coverBalancedTransactionFee(
     serializedTransaction,
   );
   console.log(`fee before balancing: ${formatDust(feeBeforeBalancing)} DUST`);
+  console.log(formatNightToGenerateFeeBeforeBalancing(feeBeforeBalancing));
   await ensureFeeReady(facade, keys, state, networkId, faucetUrl, feeBeforeBalancing);
-  const balancedFee = await awaitBalancedTransactionFee(facade, serializedTransaction);
+  const balancedFee =
+    totalNight(state) === 0n
+      ? await estimateBalancedTransactionFee(facade, serializedTransaction).catch(
+          (error: unknown) => {
+            if (!isInsufficientDust(error)) throw error;
+            throw new WalletUnfundedError(deriveAddresses(keys, networkId).unshielded, faucetUrl);
+          },
+        )
+      : await awaitBalancedTransactionFee(facade, serializedTransaction);
   console.log(`estimated fee, balancing included: ${formatDust(balancedFee)} DUST`);
   return balancedFee;
+}
+
+/**
+ * The NIGHT that generates a transaction's fee before balancing, at the
+ * ledger's initial dust rates, under a heading that says balancing is extra.
+ *
+ * @param feeBeforeBalancing - The fee before balancing, in DUST base units
+ *   (see `calculateTransactionFeeBeforeBalancing`).
+ * @returns The heading and the table of {@link formatNightToGenerateDust}.
+ */
+export function formatNightToGenerateFeeBeforeBalancing(feeBeforeBalancing: bigint): string {
+  return `computed from the fee before balancing, so balancing is extra:\n${formatNightToGenerateDust(
+    feeBeforeBalancing,
+    ledger.LedgerParameters.initialParameters().dust,
+  )}`;
 }
 
 // A freshly composed local stack has a window where the indexer reports a

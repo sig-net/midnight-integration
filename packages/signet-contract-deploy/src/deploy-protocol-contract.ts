@@ -16,6 +16,7 @@ import {
   accountFunding,
   coverBalancedTransactionFee,
   formatFunding,
+  formatNightToGenerateFeeBeforeBalancing,
   formatUtxoBreakdown,
 } from "./plumbing/funding.ts";
 import {
@@ -53,7 +54,7 @@ export type DeployTransactionBuilder = (
   coinPublicKeyHex: string,
 ) => Promise<DeployTransaction>;
 
-/** A deploy built against a synced deployer wallet, not yet priced. */
+/** A deploy transaction built against a synced deployer wallet, with that wallet and its balances. */
 interface PreparedDeploy {
   readonly wallet: RegisteredWallet;
   readonly deployTransaction: DeployTransaction;
@@ -133,7 +134,6 @@ export function deployerFundingLine(deployerSeed: string, networkId: NetworkId):
 /**
  * The part a deploy and its estimate share: log the settings, sync the
  * deployer wallet, build the deploy transaction and log the balances.
- * Prices and submits nothing.
  *
  * @param heading - The line logged above the settings table.
  * @param buildTransaction - Builds the contract's deploy transaction.
@@ -312,19 +312,18 @@ export async function estimateProtocolContractDeploy(
       if (isInsufficientDust(error)) return undefined;
       throw error;
     });
-    const dustRates = ledger.LedgerParameters.initialParameters().dust;
     if (balancedFee === undefined) {
       console.log(
         "estimated fee, balancing included: not priced, because this wallet's DUST does not cover it. Balancing adds its own fee to the fee before balancing.",
       );
-      console.log(
-        `computed from the fee before balancing, so balancing is extra:\n${formatNightToGenerateDust(feeBeforeBalancing, dustRates)}`,
-      );
+      console.log(formatNightToGenerateFeeBeforeBalancing(feeBeforeBalancing));
     } else {
       console.log(
         `estimated fee, balancing included: ${formatDust(balancedFee)} DUST for 1 transaction`,
       );
-      console.log(formatNightToGenerateDust(balancedFee, dustRates));
+      console.log(
+        formatNightToGenerateDust(balancedFee, ledger.LedgerParameters.initialParameters().dust),
+      );
     }
     console.log(
       `estimate only (${DEPLOY_ESTIMATE_ONLY_ENV_VAR}=1): ${name} was not deployed and nothing was submitted`,

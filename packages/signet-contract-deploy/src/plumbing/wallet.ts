@@ -270,8 +270,8 @@ export interface DustShortfall {
 
 // A facade refusal that names its shortfall does so as "(have X, need Y)":
 // the dust-registration refusal ("Insufficient generated dust to cover
-// registration fee (have X, need Y)") does, the balancing refusals (see
-// isInsufficientDust) name no amount.
+// registration fee (have X, need Y)") does, the dust wallet's balancing
+// refusal (`Wallet.InsufficientFunds`) names no amount.
 const DUST_SHORTFALL = /dust\b.*?\(have (\d+), need (\d+)\)/i;
 
 /**
@@ -384,23 +384,24 @@ function walletFailure(error: unknown): unknown {
 }
 
 /**
- * Whether a facade refusal is the dust wallet's `Wallet.InsufficientFunds`
- * failure for the `dust` token: the wallet's DUST cannot cover the fee, which
- * on a fresh registration means it has not generated enough yet.
+ * Whether a facade refusal says the wallet's DUST cannot cover a fee, which
+ * on a fresh registration means it has not generated enough yet: the dust
+ * wallet's `Wallet.InsufficientFunds` failure for the `dust` token, or a
+ * refusal that names its DUST shortfall (see {@link dustShortfall}).
  *
  * @param error - What a facade call rejected with.
- * @returns Whether the rejection is an insufficient-DUST balancing refusal.
+ * @returns Whether the rejection is an insufficient-DUST refusal.
  */
 export function isInsufficientDust(error: unknown): boolean {
   const failure = walletFailure(error);
-  return (
+  const insufficientFundsForDust =
     typeof failure === "object" &&
     failure !== null &&
     "_tag" in failure &&
     failure._tag === "Wallet.InsufficientFunds" &&
     "tokenType" in failure &&
-    failure.tokenType === "dust"
-  );
+    failure.tokenType === "dust";
+  return insufficientFundsForDust || dustShortfall(error) !== undefined;
 }
 
 /**
@@ -427,8 +428,7 @@ async function balanceWhileDustGenerates<T>(
     try {
       return await build();
     } catch (error) {
-      const insufficientDust = isInsufficientDust(error) || dustShortfall(error) !== undefined;
-      if (!insufficientDust || Date.now() >= deadline) throw error;
+      if (!isInsufficientDust(error) || Date.now() >= deadline) throw error;
       console.warn("DUST fee balancing failed, retrying:", error);
       const shortfall = dustShortfall(error);
       if (shortfall === undefined) {
@@ -515,7 +515,7 @@ export async function awaitBalancedTransactionFee(
       estimateBalancedTransactionFee(facade, serializedTransaction),
     );
   } catch (error) {
-    if (!isInsufficientDust(error) && dustShortfall(error) === undefined) throw error;
+    if (!isInsufficientDust(error)) throw error;
     throw new Error(
       `the wallet's spendable DUST did not cover the transaction's whole fee, balancing included, ` +
         `within ${String(BALANCE_RETRY_TIMEOUT_MS / 60_000)} minutes: register more NIGHT for dust generation or wait for its DUST to generate`,
