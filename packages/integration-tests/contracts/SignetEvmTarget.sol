@@ -19,4 +19,8 @@ contract SignetEvmTarget {
         require(!shouldRevert, "SignetEvmTarget: reverted on request");
         return true;
     }
+
+    function requireEven(uint256 value) external pure {
+        require(value % 2 == 0, "SignetEvmTarget: odd value");
+    }
 }

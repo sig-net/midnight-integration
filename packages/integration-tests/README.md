@@ -47,7 +47,7 @@ and three flow files:
   4. `pollSignatureResponse` — the fakenet's ECDSA response arrives on the
      signet responder and verifies against the caller's epsilon-derived
      account.
-  5. `verifyResponse`: verify an ECDSA respond-bidirectional attestation
+  5. `verifyBoolResponse`: verify an ECDSA respond-bidirectional attestation
      (the MPC's signature over the digest of the request id, block height,
      output kind, output width and output hash) in-circuit and consume
      the request. The event never carries the
@@ -71,7 +71,10 @@ and three flow files:
     35 bytes, the two version bytes included). `checkAndDouble`'s verify
     deserialises the output in-circuit, narrows the attested uint256 to
     `Uint<128>` with `checkedTruncationU128`, and the suite checks the
-    amount it recorded on the ledger.
+    amount it recorded on the ledger. `requireEven(6)` mines and returns
+    nothing under the empty output schema `[]`, so the fakenet attests the
+    two version bytes alone and `verifyEmptyResponse` deserialises and
+    settles them at width 2.
   - `failed`: `revertIf(true)` mines reverted (status 0). The fakenet
     attests it over an EMPTY output and the suite settles it with the
     caller's width-0 `verifyFailureResponse`, checking the recorded verdict.
@@ -287,6 +290,7 @@ the address vars, rerun the suite and watch the run for you.
 | `MPC_OUTPUT_CACHE_URL` | The fakenet's output cache simulation, down to its object prefix: where the real-EVM flow reads each attestation's cached bytes through `MpcOutputCacheReader` | `http://localhost:3040/v1/fakenet` |
 | `CALLER_EVM_REQUEST_ID_ISEVEN` | Resume the real-EVM `isEven` pipeline with an existing request id, skipping its submit prove | unset |
 | `CALLER_EVM_REQUEST_ID_CHECKANDDOUBLE` | Resume the real-EVM `checkAndDouble` pipeline with an existing request id, skipping its submit prove | unset |
+| `CALLER_EVM_REQUEST_ID_REQUIREEVEN` | Resume the real-EVM `requireEven` pipeline with an existing request id, skipping its submit prove | unset |
 | `CALLER_EVM_REQUEST_ID_REVERTIF` | Resume the real-EVM `revertIf` pipeline with an existing request id, skipping its submit prove | unset |
 | `CALLER_EVM_REQUEST_ID_SUPERSEDED` | Resume the real-EVM superseded-request (unviable) leg with an existing request id, skipping its submit prove | unset |
 | `TRUST_PREBUILT_ZK_KEYS` | `1` = setup skips `compile:*:zk` when prover keys are already present. CI-only: the CI cache is keyed on the contract sources, so present ⇒ fresh; locally stale keys would poison deploys — never set it by hand | unset |

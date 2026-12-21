@@ -42,7 +42,7 @@ import { pollUntilDefined } from "./poll.ts";
 /**
  * The joined caller contract handle — midnight-js's found-contract shape
  * typed to the caller's generated contract, so
- * `callTx.submitSignatureRequest(...)` / `callTx.verifyResponse(...)` carry
+ * `callTx.submitSignatureRequest(...)` / `callTx.verifyBoolResponse(...)` carry
  * the real circuit signatures.
  */
 export type DeployedCallerContract = FoundContract<CallerContract<CallerPrivateState>>;

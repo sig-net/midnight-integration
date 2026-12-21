@@ -25,7 +25,7 @@ attested output from its trace and checks the fakenet's output cache
 simulation on :3040 (`MPC_OUTPUT_CACHE_URL`, default
 `http://localhost:3040/v1/fakenet`) holds the same bytes. The real-EVM
 flow drives all three outcome kinds to in-circuit settlement: `executed`
-(isEven, checkAndDouble), `failed` (revertIf mines reverted) and
+(isEven, checkAndDouble, and requireEven, which returns nothing), `failed` (revertIf mines reverted) and
 `unviable` (a signed request whose nonce the isEven broadcast spends).
 The Tron flow (22 online tests) drives the same three verdicts on the
 compose `tron` service (TRE, :9090): it broadcasts the MPC-signed Tron
