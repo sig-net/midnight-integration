@@ -35,6 +35,8 @@ struct Manifest {
     compiler_commit: String,
     language_version: String,
     runtime_version: String,
+    onchain_runtime_version: String,
+    zkir_version: String,
     compiler: Directory,
     contract: Directory,
     zkir: Directory,

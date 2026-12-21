@@ -15,9 +15,9 @@ import {
   type Ledger as CallerLedger,
   ledger as callerContractLedger,
 } from "@midnight-integration/test-caller-contract";
-import { ContractState } from "@midnight-ntwrk/compact-runtime";
-import { findDeployedContract, type FoundContract } from "@midnight-ntwrk/midnight-js/contracts";
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import { ContractState } from "@midnightntwrk/compact-runtime-v1";
+import { findDeployedContract, type FoundContract } from "@midnightntwrk/midnight-js/contracts";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import {
   hexToBytes,
   type RequestIdHex,
@@ -42,7 +42,7 @@ import { pollUntilDefined } from "./poll.ts";
 /**
  * The joined caller contract handle — midnight-js's found-contract shape
  * typed to the caller's generated contract, so
- * `callTx.submitSignatureRequest(...)` / `callTx.verifyResponse(...)` carry
+ * `callTx.submitSignatureRequest(...)` / `callTx.verifyBoolResponse(...)` carry
  * the real circuit signatures.
  */
 export type DeployedCallerContract = FoundContract<CallerContract<CallerPrivateState>>;
@@ -67,8 +67,8 @@ export interface CallerE2eSession {
   /**
    * The shared MPC-style request/response reader for one of the caller's
    * request maps; see {@link createCallerE2eSession}. The caller contract
-   * keeps one map per schema width, so the reader is keyed by the map's
-   * ledger field position (default 3, the bool-schema map).
+   * keeps one map per output field width, so the reader is keyed by the map's
+   * ledger field position (default 3, the 34-byte map).
    */
   responseReader(requestsIndexField?: number): SignetRequestResponseReader;
   /** Stop the wallet facade (call from afterAll); safe when never started. */
@@ -92,7 +92,7 @@ export function createCallerE2eSession(env: NodeJS.ProcessEnv): CallerE2eSession
 
   // MPC-style readers over the caller (requester) / signet responder pair,
   // built lazily on first use and keyed by the request map's ledger field
-  // position (the caller keeps one map per schema width). Backed by a fresh
+  // position (the caller keeps one map per output field width). Backed by a fresh
   // indexerPublicDataProvider so they read RAW ledger state exactly as the
   // response server does; each caches fetched request records, so repeated
   // lookups across tests cost one query each.

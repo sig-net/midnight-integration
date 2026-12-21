@@ -138,8 +138,9 @@ module Signet {
     outputDeserializationSchema: Bytes<LenOutputDeserialization>;
 
     // respondSerializationSchema is reserved for future use and IGNORED by the MPC. The
-    // MPC serialises the decoded output with Borsh against a schema it derives from the
-    // output types itself (see the README's "Output Recovery and Serialisation"). Leave it
+    // MPC writes the decoded output in Midnight's serialisation, as Compact's serialize does,
+    // for a type it derives from the output types itself (see the README's "Output
+    // Recovery and Serialisation"). Leave it
     // empty: constructSignBidirectionalEventV1 pins it to Bytes<0>, and a request built by
     // hand must do the same.    
     respondSerializationSchema: Bytes<LenRespondSerialization>;
@@ -361,7 +362,8 @@ module Signet {
     // The MPC's verdict on the execution, signed into the digest.
     outputKind: OutputKind;
     // Byte width of the serialised output (0 for a failed or unviable
-    // execution), signed into the digest. The output hash does not commit to
+    // execution, at least the 2 version bytes for an executed one), signed
+    // into the digest. The output hash does not commit to
     // the width, so this does: a verifier checks it against the width of the
     // output it was handed.
     serializedOutputLength: Uint<64>;
@@ -380,7 +382,7 @@ module Signet {
   // the protocol's outcome (kind, data). The block height the attestation
   // commits to is the finalised target-chain block that settled the verdict.
   export enum OutputKind {
-    executed, // finalised and succeeded: the attested output is the decoded return data, Borsh-serialised by the MPC (empty when the call returns nothing)
+    executed, // finalised and succeeded: the attested output is the decoded return data in Midnight's serialisation, version bytes included, which a contract passes unchanged to deserialize (the two version bytes alone when the call returns nothing)
     failed,   // finalised and reverted: the attested output is empty (Bytes<0>)
     unviable, // a finalised transaction of another request from the same account took the nonce, or a Tron request's expiration window closed without its transaction landing: the attested output is empty (Bytes<0>)
   }

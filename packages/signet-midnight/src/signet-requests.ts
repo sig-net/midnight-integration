@@ -13,7 +13,7 @@ import {
   type CompactType,
   CompactTypeBytes,
   CompactTypeEnum,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 
 import { bytesToHex, hexToBytes, stripHexPrefix } from "./byte-codecs.ts";
 import {

@@ -11,7 +11,8 @@
 //   (one submit circuit per target method, growing in ABI complexity over time)
 // - verification of the MPC's ECDSA-signed respond-bidirectional response of those requests,
 //   one verify circuit per attested output width, settling on the attested output (the
-//   checkAndDouble leg narrows an attested uint256 word to Uint<128> in-circuit)
+//   checkAndDouble leg narrows an attested uint256 word to Uint<128> in-circuit, and a call
+//   that returns nothing settles on the two version bytes alone)
 // - settlement of a failed or unviable execution: the width-0 attestation the MPC posts when
 //   the transaction reverted or lost its nonce, recorded under its verified output kind
 // ========================================================================================================
@@ -39,10 +40,11 @@ sealed ledger signetSigner: SignetSigner;
 // field 3: the request map the MPC reads requests back from. Sized for EVM
 // Type 2 transactions with <1 calldata word, 0 access-list entries,
 // 0 storage keys> and a 34-byte ABI output schema. Shared by every request
-// of that shape: submitSignatureRequest, submitIsEvenRequest and
-// submitRevertIfRequest. The schema fills its field exactly here. A shorter
-// canonical schema can share this map when NUL-padded to the field width,
-// and a longer one needs its own map: see field 6.
+// of that shape: submitSignatureRequest, submitIsEvenRequest,
+// submitRevertIfRequest and submitRequireEvenRequest. The single-bool schema
+// fills its field exactly, a shorter canonical schema (requireEven's empty
+// `[]`) shares the map NUL-padded to the field width, and a longer one needs
+// its own map: see field 6.
 export ledger signBidirectionalEventMap: SignBidirectionalEventMapV1<EvmType2TxParams<1, 0, 0>, 34>;
 
 // field 4: identity commitment of the deployer, gating initialise().
@@ -52,9 +54,9 @@ sealed ledger deployer: Bytes<32>;
 export ledger initialised: Counter;
 
 // field 6: the request map for the 69-byte ABI bool+uint256 output schema
-// (submitCheckAndDoubleRequest). One map per schema WIDTH is the growth
-// pattern: the notification names each map's field position, so the MPC
-// locates whichever map a request lives in. New fields append AFTER this
+// (submitCheckAndDoubleRequest). One map per output field width is the
+// growth pattern: the notification names each map's field position, so the
+// MPC locates whichever map a request lives in. New fields append AFTER this
 // one, existing positions stay fixed.
 export ledger signBidirectionalEventMap69: SignBidirectionalEventMapV1<EvmType2TxParams<1, 0, 0>, 69>;
 
@@ -233,8 +235,8 @@ export circuit submitSignatureRequest(
 // the first 4 bytes of keccak256("isEven(uint256)"), pinned here and
 // lockstep-checked against ethers in the e2e. The output schema is the
 // same exact-width single bool as submitSignatureRequest's, so the request
-// SHARES the field-3 map and its responses verify via verifyResponse
-// (attested output: 1 byte).
+// SHARES the field-3 map and its responses verify via verifyBoolResponse
+// (attested output: 3 bytes, the two version bytes then the bool).
 export circuit submitIsEvenRequest(
   evmNonce: Uint<64>,
   keyVersion: Uint<8>,
@@ -296,8 +298,8 @@ export circuit submitIsEvenRequest(
 // against ethers in the e2e. The ABI output schema is bool + uint256 (69
 // bytes), so the request lives in the field-6 map (named in the
 // notification) and its responses verify via verifyCheckAndDoubleResponse
-// (attested output: a 1-byte bool then the uint256 as 32 little-endian bytes,
-// 33 bytes).
+// (attested output: the two version bytes, a 1-byte bool, then the uint256
+// as 32 little-endian bytes, 35 bytes).
 export circuit submitCheckAndDoubleRequest(
   evmNonce: Uint<64>,
   keyVersion: Uint<8>,
@@ -416,10 +418,72 @@ export circuit submitRevertIfRequest(
   );
 }
 
+// Real EVM leg, stage 1d: SignetEvmTarget.requireEven(uint256) on the local
+// anvil, broadcast by the e2e with an even argument so the call executes and
+// returns nothing. The selector is the first 4 bytes of
+// keccak256("requireEven(uint256)"), pinned here and lockstep-checked against
+// ethers in the e2e. The output schema is the empty `[]`, NUL-padded into the
+// field-3 map, so the MPC attests the two version bytes alone and
+// verifyEmptyResponse settles them at width 2.
+export circuit submitRequireEvenRequest(
+  evmNonce: Uint<64>,
+  keyVersion: Uint<8>,
+  to: Bytes<20>,
+  argWord: Bytes<32>
+): [] {
+  const calldata = EvmCalldata<1> {
+    selector: Bytes [0xb7, 0xea, 0x23, 0x1c],
+    noWords: 1 as Uint<16>,
+    words: [argWord]
+  };
+
+  const txParams = EvmType2TxParams<1, 0, 0> {
+    chainId: 31337 as Uint<64>,
+    nonce: evmNonce,
+    maxPriorityFeePerGas: 1000000000 as Uint<128>, // 1 gwei
+    maxFeePerGas: 30000000000 as Uint<128>,        // 30 gwei
+    gasLimit: 100000 as Uint<64>,
+    to: to,
+    value: 0 as Uint<128>,
+    calldata: some<EvmCalldata<1>>(calldata),
+    accessListEntryCount: 0,
+    accessList: []
+  };
+
+  const outputSchema = pad(34, "[]");
+  const request = constructSignBidirectionalEventV1<EvmType2TxParams<1, 0, 0>, 34>(
+    keyVersion,
+    kernel.self(),
+    pad(32, "caller-path"),
+    MPCSignatureAlgorithm.ecdsa,
+    TxParamType.evmType2,
+    txParams,
+    ethereumCaip2Id(),
+    MPCDestination.unused,
+    pad(64, ""),
+    outputSchema
+  );
+  const requestId = disclose(calculateEvmType2RequestIdV1<1, 0, 0, 34>(request));
+
+  assert(!signBidirectionalEventMap.member(requestId), "Request already exists");
+  signBidirectionalEventMap.insert(requestId, disclose(request));
+  requestLog.pushFront(requestId as Bytes<32>);
+
+  // signBidirectionalEventMap sits at flat field 3, path [3] at depth 1.
+  signetSigner.signBidirectional(
+    requestId,
+    constructSignBidirectionalEventNotificationV1(
+      kernel.self(),
+      1 as Uint<8>,
+      [3, 0, 0, 0] as Vector<4, Uint<8>>,
+    ),
+  );
+}
+
 // The Compact mirror of the single-bool output schema
 // ("[{\"name\":\"success\",\"type\":\"bool\"}]"): the MPC serialises the decoded
-// EVM output as this struct (1 byte), and verifyResponse reads it back with
-// the stdlib deserialize.
+// EVM output as this struct (3 bytes with the version bytes), and
+// verifyBoolResponse reads it back with the stdlib deserialize.
 struct BoolResponse {
   success: Boolean;
 }
@@ -430,9 +494,9 @@ struct BoolResponse {
 // request the event names is consumed so it cannot be verified twice. The
 // output width follows from the output schema: the single-bool schema
 // (submitSignatureRequest, submitIsEvenRequest and submitRevertIfRequest)
-// serialises to exactly 1 byte (no padding: the digest commits to the
-// output's exact width and hash, and the target-chain block height beside
-// them). The caller hands the event over in
+// serialises to exactly 3 bytes, the two version bytes then the bool (no
+// padding: the digest commits to the output's exact width and hash, and the
+// target-chain block height beside them). The caller hands the event over in
 // verifyRespondBidirectionalEventV1's circuit-input form (signature scalars
 // byte-reversed off-chain, see that circuit's contract): the attested bytes
 // deserialize into BoolResponse in-circuit and the decoded value gates
@@ -440,9 +504,9 @@ struct BoolResponse {
 // value. Settlement routes on the verified kind: only an executed
 // attestation carries return data, a failure settles through
 // verifyFailureResponse.
-export circuit verifyResponse(
+export circuit verifyBoolResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<1>
+  serializedOutput: Bytes<3>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -452,7 +516,7 @@ export circuit verifyResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<1>(
+    verifyRespondBidirectionalEventV1<3>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -467,7 +531,7 @@ export circuit verifyResponse(
   // The output matched the width and hash the signature covers, so the
   // attested bytes can now be unpacked and acted on: deserialize is the
   // compiled builtin, the true inverse of the MPC's off-chain packing.
-  const response = deserialize<BoolResponse, 1>(serializedOutput);
+  const response = deserialize<BoolResponse, 3>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
 
   assert(signBidirectionalEventMap.member(disclosedRequestId), "Request not found");
@@ -476,13 +540,14 @@ export circuit verifyResponse(
 
 // The Compact mirror of the bool + uint256 output schema, one field per
 // schema field: the MPC carries the uint256 whole as 32 little-endian bytes,
-// so the field is Bytes<32> and the struct serialises to 33 bytes.
+// so the field is Bytes<32> and the struct serialises to 35 bytes, the two
+// version bytes included.
 struct CheckAndDoubleResponse {
   success: Boolean;
   amount: Bytes<32>;
 }
 
-// Same in-circuit verification as verifyResponse but for the checkAndDouble
+// Same in-circuit verification as verifyBoolResponse but for the checkAndDouble
 // output schema, consumed from the field-6 map those requests live in. The
 // attested bytes deserialize into CheckAndDoubleResponse in-circuit, the
 // amount is narrowed to Uint<128> with checkedTruncationU128 (an amount at or
@@ -491,7 +556,7 @@ struct CheckAndDoubleResponse {
 // circuits cannot be generic over the output width.
 export circuit verifyCheckAndDoubleResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<33>
+  serializedOutput: Bytes<35>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -501,7 +566,7 @@ export circuit verifyCheckAndDoubleResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<33>(
+    verifyRespondBidirectionalEventV1<35>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -513,13 +578,52 @@ export circuit verifyCheckAndDoubleResponse(
     "Attestation is not an execution"
   );
 
-  const response = deserialize<CheckAndDoubleResponse, 33>(serializedOutput);
+  const response = deserialize<CheckAndDoubleResponse, 35>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
   const amount = checkedTruncationU128(response.amount);
 
   assert(signBidirectionalEventMap69.member(disclosedRequestId), "Request not found");
   signBidirectionalEventMap69.remove(disclosedRequestId);
   checkAndDoubleAmounts.insert(disclosedRequestId, disclose(amount));
+}
+
+// The Compact mirror of the empty output schema `[]`: it serialises to the two
+// version bytes alone.
+struct EmptyResponse {
+}
+
+// Same in-circuit verification as verifyBoolResponse but for an executed call
+// that returns nothing (requireEven's empty schema), consumed from the field-3
+// map: the attestation verifies at width 2, and deserialize refuses any bytes
+// but the two version bytes.
+export circuit verifyEmptyResponse(
+  respondBidirectionalEvent: RespondBidirectionalEventV1,
+  serializedOutput: Bytes<2>
+): [] {
+  const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
+
+  assert(
+    initialised != 0,
+    "Not initialised: no MPC response key stored"
+  );
+
+  assert(
+    verifyRespondBidirectionalEventV1<2>(
+      serializedOutput,
+      disclose(respondBidirectionalEvent),
+      mpcResponseKey
+    ),
+    "Invalid attestation or output"
+  );
+  assert(
+    respondBidirectionalEvent.outputKind == OutputKind.executed,
+    "Attestation is not an execution"
+  );
+
+  deserialize<EmptyResponse, 2>(serializedOutput);
+
+  assert(signBidirectionalEventMap.member(disclosedRequestId), "Request not found");
+  signBidirectionalEventMap.remove(disclosedRequestId);
 }
 
 // Tests settlement of a failed foreign execution: the MPC attests a reverted
@@ -583,7 +687,7 @@ export circuit submitTronRevertIfRequest(
 
 export circuit verifyTronResponse(
   respondBidirectionalEvent: RespondBidirectionalEventV1,
-  serializedOutput: Bytes<1>
+  serializedOutput: Bytes<3>
 ): [] {
   const disclosedRequestId = disclose(respondBidirectionalEvent.requestId);
 
@@ -593,7 +697,7 @@ export circuit verifyTronResponse(
   );
 
   assert(
-    verifyRespondBidirectionalEventV1<1>(
+    verifyRespondBidirectionalEventV1<3>(
       serializedOutput,
       disclose(respondBidirectionalEvent),
       mpcResponseKey
@@ -605,7 +709,7 @@ export circuit verifyTronResponse(
     "Attestation is not an execution"
   );
 
-  const response = deserialize<BoolResponse, 1>(serializedOutput);
+  const response = deserialize<BoolResponse, 3>(serializedOutput);
   assert(response.success, "Foreign call reported failure");
 
   assert(tronSignBidirectionalEventMap.member(disclosedRequestId), "Request not found");

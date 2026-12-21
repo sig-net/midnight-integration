@@ -17,7 +17,7 @@
 // request id every payload discloses is routing data only, so it scopes
 // reads to one request and proves nothing.
 
-import { CompactTypeBytes, type LogEvent } from "@midnight-ntwrk/compact-runtime";
+import { CompactTypeBytes, type LogEvent } from "@midnightntwrk/compact-runtime-v1";
 
 import { bytesToBigint, bytesToHex, hexToBytes } from "./byte-codecs.ts";
 import { decodeExactly } from "./compact-descriptors.ts";

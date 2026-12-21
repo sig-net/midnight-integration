@@ -7,11 +7,8 @@
 // per request it keeps the distinct responses read so far, each one's
 // verification outcome, and the event cursor its next scan resumes from.
 
-import { ContractState } from "@midnight-ntwrk/compact-runtime";
-import type {
-  PublicDataProvider,
-  SerializedContractState,
-} from "@midnight-ntwrk/midnight-js-types";
+import { ContractState } from "@midnightntwrk/compact-runtime-v1";
+import type { PublicDataProvider, SerializedContractState } from "@midnightntwrk/midnight-js-types";
 import { getAddress, hexlify, type Transaction } from "ethers";
 
 import { bytesToHex } from "./byte-codecs.ts";

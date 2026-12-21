@@ -15,7 +15,9 @@
 // - executed: isEven and checkAndDouble mine and return data, attested at
 //   the width their output schema derives and settled by that width's verify
 //   circuit (checkAndDouble narrows the attested uint256 word to Uint<128>
-//   in-circuit and records it on the ledger).
+//   in-circuit and records it on the ledger). requireEven mines and returns
+//   nothing under the empty schema, attested over the two version bytes alone
+//   and settled at width 2 by verifyEmptyResponse.
 // - failed: revertIf(true) mines reverted, attested over an EMPTY output and
 //   settled at width 0 by verifyFailureResponse.
 // - unviable: a signed request that is never broadcast loses its nonce to
@@ -24,11 +26,11 @@
 //
 // One ordered pipeline per target method, driven by the METHODS config
 // below: adding a Solidity method later means one Solidity function, one
-// submit/verify circuit pair (a new exact-width request map when the schema
-// width is new), and one METHODS entry. Tests run in source order and feed
-// each other through per-method state. The file is self-sufficient (its own
-// idempotent initialise stage), so it does not depend on the base flow file
-// having run first.
+// submit/verify circuit pair (a new request map when the schema is wider
+// than every map's schema field), and one METHODS entry. Tests run in source
+// order and feed each other through per-method state. The file is
+// self-sufficient (its own idempotent initialise stage), so it does not
+// depend on the base flow file having run first.
 //
 // The request-id envelope of the caller contract changed when the EVM
 // circuits landed, so a MIDNIGHT_CALLER_CONTRACT_ADDRESS kept from an older
@@ -41,6 +43,7 @@ import {
   boolAbiWord,
   calculateAttestedOutputHash,
   calculateRequestId,
+  canonicalSchemaText,
   deriveEvmAddress,
   deserializeEvmOutput,
   type EvmSchemaField,
@@ -112,7 +115,9 @@ const session = createCallerE2eSession(env);
 
 // TS mirrors of the contract-fixed output schema literals (the submit stage
 // pins them against the live ledger record). The respond bytes derive from
-// these: a bool is 1 byte, a uint256 its 32 bytes in little-endian order.
+// these: the two version bytes, then a bool as 1 byte and a uint256 as its
+// 32 bytes in little-endian order.
+const EMPTY_ABI_SCHEMA: EvmSchemaField[] = [];
 const BOOL_ABI_SCHEMA: EvmSchemaField[] = [{ name: "success", type: "bool" }];
 const BOOL_UINT_ABI_SCHEMA: EvmSchemaField[] = [
   { name: "success", type: "bool" },
@@ -131,7 +136,7 @@ const uint256Word = (value: bigint): Uint8Array => getBytes(toBeHex(value, 32));
  */
 type EvmMethodOutcome =
   | {
-      /** The transaction mines (status 1) and returns data. */
+      /** The transaction mines (status 1) and returns what its output schema declares. */
       readonly kind: OutputKind.executed;
       /** The values deserializeEvmOutput must decode from the return data. */
       readonly expectedDecoded: AbiDecodedOutput;
@@ -201,7 +206,7 @@ const METHODS: EvmMethodCase[] = [
     map: "signBidirectionalEventMap",
     requestsIndexField: 3,
     outputSchema: BOOL_ABI_SCHEMA,
-    outcome: { kind: OutputKind.executed, expectedDecoded: { success: true }, packedWidth: 1 },
+    outcome: { kind: OutputKind.executed, expectedDecoded: { success: true }, packedWidth: 3 },
     resumeEnvVar: "CALLER_EVM_REQUEST_ID_ISEVEN",
     submit: (context, evmNonce, to) =>
       context.caller.callTx.submitIsEvenRequest(
@@ -211,7 +216,7 @@ const METHODS: EvmMethodCase[] = [
         uint256Word(6n),
       ),
     verify: (context, event, serializedOutput) =>
-      context.caller.callTx.verifyResponse(event, serializedOutput),
+      context.caller.callTx.verifyBoolResponse(event, serializedOutput),
   },
   {
     name: "checkAndDouble",
@@ -224,7 +229,7 @@ const METHODS: EvmMethodCase[] = [
     outcome: {
       kind: OutputKind.executed,
       expectedDecoded: { success: true, amount: 42n },
-      packedWidth: 33,
+      packedWidth: 35,
     },
     settlement: {
       description: "the amount checkAndDouble returned, narrowed to Uint<128> in-circuit",
@@ -241,6 +246,26 @@ const METHODS: EvmMethodCase[] = [
       ),
     verify: (context, event, serializedOutput) =>
       context.caller.callTx.verifyCheckAndDoubleResponse(event, serializedOutput),
+  },
+  {
+    name: "requireEven",
+    signature: "requireEven(uint256)",
+    argWord: uint256Word(6n),
+    argLabel: "6",
+    map: "signBidirectionalEventMap",
+    requestsIndexField: 3,
+    outputSchema: EMPTY_ABI_SCHEMA,
+    outcome: { kind: OutputKind.executed, expectedDecoded: {}, packedWidth: 2 },
+    resumeEnvVar: "CALLER_EVM_REQUEST_ID_REQUIREEVEN",
+    submit: (context, evmNonce, to) =>
+      context.caller.callTx.submitRequireEvenRequest(
+        evmNonce,
+        SIGNET_DEFAULT_KEY_VERSION,
+        to,
+        uint256Word(6n),
+      ),
+    verify: (context, event, serializedOutput) =>
+      context.caller.callTx.verifyEmptyResponse(event, serializedOutput),
   },
   {
     // The Boolean is composed into its ABI word in-circuit (boolAbiWord).
@@ -490,9 +515,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller real-EVM e2e"
           getBytes(keccakId(method.signature).slice(0, 10)),
         );
         expect(record.txParams.calldata.value.words[0]).toEqual(method.argWord);
-        expect(JSON.parse(new TextDecoder().decode(record.outputDeserializationSchema))).toEqual(
-          method.outputSchema,
-        );
+        const schemaText = new TextEncoder().encode(canonicalSchemaText(method.outputSchema));
+        const paddedSchema = new Uint8Array(record.outputDeserializationSchema.length);
+        paddedSchema.set(schemaText);
+        expect(
+          record.outputDeserializationSchema,
+          "the schema literal, NUL-padded to its map's width",
+        ).toEqual(paddedSchema);
         // Reserved: constructSignBidirectionalEventV1 pins it to Bytes<0>.
         expect(record.respondSerializationSchema).toEqual(new Uint8Array(0));
         expect(requestId).toBe(requestIdHex(calculateRequestId(record)));
@@ -648,10 +677,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller real-EVM e2e"
           // observes with), through the MPC's respond-output rule on live
           // protocol data.
           const trace = await traceTopCallOutput(evmRpcUrl(env), receipt.hash);
-          if (trace.kind !== EvmTraceOutputKind.Output) {
-            throw new Error(`the ${method.name} call's trace carries no return data`);
-          }
-          const decoded = deserializeEvmOutput(method.outputSchema, trace.returnData);
+          const returnData =
+            trace.kind === EvmTraceOutputKind.Output ? trace.returnData : new Uint8Array(0);
+          const decoded = deserializeEvmOutput(method.outputSchema, returnData);
           expect(decoded, "the EVM output must decode to the expected values").toEqual(
             outcome.expectedDecoded,
           );
@@ -668,7 +696,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller real-EVM e2e"
           banner([
             `${method.name} respond bytes recomputed from the mined call's trace:`,
             "",
-            `  raw output: ${hexlify(trace.returnData)}`,
+            `  raw output: ${hexlify(returnData)}`,
             `  decoded:    ${JSON.stringify(decoded, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v))}`,
             `  payload:    0x${Buffer.from(respondBytes).toString("hex")} (${String(respondBytes.length)} bytes)`,
           ]);

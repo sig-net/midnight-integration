@@ -6,7 +6,7 @@
 // lockstep with it. The chain-agnostic reading and the per-decomposition
 // dispatch live in signature-requests-state-reader.ts.
 
-import type { AlignedValue } from "@midnight-ntwrk/compact-runtime";
+import type { AlignedValue } from "@midnightntwrk/compact-runtime-v1";
 
 import { declaredWidths, decodeExactly } from "./compact-descriptors.ts";
 import { signBidirectionalEventDescriptor } from "./signet-evtype2tx-requests.ts";

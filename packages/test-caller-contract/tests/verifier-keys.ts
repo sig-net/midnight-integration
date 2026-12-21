@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import type { CircuitSignatures } from "@midnight-ntwrk/compact-runtime";
+import type { CircuitSignatures } from "@midnightntwrk/compact-runtime-v1";
 
 /**
  * Read the verifier key a zk compile wrote for each provable circuit of a

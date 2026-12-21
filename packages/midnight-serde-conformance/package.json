@@ -3,13 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Compiler-backed evidence for the documented Compact-compatible Borsh subset.",
+  "description": "Compiler-backed evidence that the serde packages write and read compactc's serialisation for their documented subset.",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
     "compile": "node --import tsx src/compile.ts",
-    "generate": "node --import tsx src/generate.ts",
+    "generate": "node --import tsx src/generate.ts && yarn run -T prettier --write corpus/compact-corpus.json",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run --exclude tests/response-sweep.test.ts",
     "test:sweep": "vitest run tests/response-sweep.test.ts"
@@ -18,7 +18,7 @@
     "@sig-net/midnight-serde": "workspace:*"
   },
   "devDependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnightntwrk/compact-runtime-v1": "0.23.0",
     "@types/node": "^26.1.0",
     "tsx": "^4.23.0",
     "typescript": "^7.0.2",

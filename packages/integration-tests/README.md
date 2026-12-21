@@ -47,7 +47,7 @@ and three flow files:
   4. `pollSignatureResponse` — the fakenet's ECDSA response arrives on the
      signet responder and verifies against the caller's epsilon-derived
      account.
-  5. `verifyResponse`: verify an ECDSA respond-bidirectional attestation
+  5. `verifyBoolResponse`: verify an ECDSA respond-bidirectional attestation
      (the MPC's signature over the digest of the request id, block height,
      output kind, output width and output hash) in-circuit and consume
      the request. The event never carries the
@@ -67,10 +67,14 @@ and three flow files:
   exactly those bytes, picks the attestation that verifies over them, and
   verifies it in-circuit. Every outcome kind reaches settlement:
   - `executed`: `isEven` and `checkAndDouble` mine and return data, settled
-    by the verify circuit of the width their output schema derives (1 and
-    33 bytes). `checkAndDouble`'s verify deserialises the output in-circuit,
-    narrows the attested uint256 to `Uint<128>` with `checkedTruncationU128`,
-    and the suite checks the amount it recorded on the ledger.
+    by the verify circuit of the width their output schema derives (3 and
+    35 bytes, the two version bytes included). `checkAndDouble`'s verify
+    deserialises the output in-circuit, narrows the attested uint256 to
+    `Uint<128>` with `checkedTruncationU128`, and the suite checks the
+    amount it recorded on the ledger. `requireEven(6)` mines and returns
+    nothing under the empty output schema `[]`, so the fakenet attests the
+    two version bytes alone and `verifyEmptyResponse` deserialises and
+    settles them at width 2.
   - `failed`: `revertIf(true)` mines reverted (status 0). The fakenet
     attests it over an EMPTY output and the suite settles it with the
     caller's width-0 `verifyFailureResponse`, checking the recorded verdict.
@@ -93,10 +97,11 @@ and three flow files:
   `getSignedTronTransaction` attaches the verified signature and the suite
   broadcasts the result through `/wallet/broadcasthex`. The fakenet reads
   the solidified receipt and attests the verdict. An execution is attested
-  over the receipt's `contractResult` decoded with the bool schema (one
-  byte). The suite rebuilds that byte from the same receipt with
-  `evmTraceOutputFromTronReceipt` and `executedEvmRespondOutput`.
-  `verifyTronResponse` settles an execution at width 1 and
+  over the receipt's `contractResult` decoded with the bool schema (three
+  bytes: the two version bytes, then the bool). The suite rebuilds those
+  bytes from the same receipt with `evmTraceOutputFromTronReceipt` and
+  `executedEvmRespondOutput`.
+  `verifyTronResponse` settles an execution at width 3 and
   `verifyTronFailureResponse` a failure at width 0; both record the verdict
   in `tronVerdicts`. One leg per outcome kind:
   - `executed`: `isEven(6)` returns true, attested at its receipt's block.
@@ -278,13 +283,14 @@ the address vars, rerun the suite and watch the run for you.
 | `FAKENET_EVM_RPC_URL` | EVM endpoint as reachable from the fakenet CONTAINER (compose-only; not read by the tests) | `http://evm:8545` |
 | `EVM_RPC_URL` | The host-side EVM JSON-RPC endpoint the tests and EVM setup steps use (anvil) | `http://127.0.0.1:8545` |
 | `EVM_TARGET_CONTRACT_ADDRESS` | The deployed `SignetEvmTarget` Solidity contract: set with code at the address to skip hardhat compile + deploy (a codeless address redeploys) | deployed by setup |
-| `FAKENET_IMAGE` | The fakenet responder image the compose `fakenet` service runs (compose-only; not read by the tests). The Tron flow needs one with Tron support | `ghcr.io/sig-net/fakenet:0.47.0` (the pinned tag) |
+| `FAKENET_IMAGE` | The fakenet responder image the compose `fakenet` service runs (compose-only; not read by the tests). The Tron flow needs one with Tron support | `ghcr.io/sig-net/fakenet:0.48.0` (the pinned tag) |
 | `FAKENET_TRON_RPC_URL` | java-tron HTTP API as reachable from the fakenet CONTAINER, passed as its `TRON_RPC_URL` (compose-only; not read by the tests) | `http://tron:9090` |
 | `TRON_RPC_URL` | The host-side java-tron HTTP API the tests and Tron setup steps use (TRE) | `http://127.0.0.1:9090` |
 | `TRON_TARGET_CONTRACT_ADDRESS` | The deployed `SignetTronTarget` contract (base58 `T…`): set with code at the address to skip hardhat compile + TRE deploy (a codeless address redeploys) | deployed by setup |
 | `MPC_OUTPUT_CACHE_URL` | The fakenet's output cache simulation, down to its object prefix: where the real-EVM flow reads each attestation's cached bytes through `MpcOutputCacheReader` | `http://localhost:3040/v1/fakenet` |
 | `CALLER_EVM_REQUEST_ID_ISEVEN` | Resume the real-EVM `isEven` pipeline with an existing request id, skipping its submit prove | unset |
 | `CALLER_EVM_REQUEST_ID_CHECKANDDOUBLE` | Resume the real-EVM `checkAndDouble` pipeline with an existing request id, skipping its submit prove | unset |
+| `CALLER_EVM_REQUEST_ID_REQUIREEVEN` | Resume the real-EVM `requireEven` pipeline with an existing request id, skipping its submit prove | unset |
 | `CALLER_EVM_REQUEST_ID_REVERTIF` | Resume the real-EVM `revertIf` pipeline with an existing request id, skipping its submit prove | unset |
 | `CALLER_EVM_REQUEST_ID_SUPERSEDED` | Resume the real-EVM superseded-request (unviable) leg with an existing request id, skipping its submit prove | unset |
 | `TRUST_PREBUILT_ZK_KEYS` | `1` = setup skips `compile:*:zk` when prover keys are already present. CI-only: the CI cache is keyed on the contract sources, so present ⇒ fresh; locally stale keys would poison deploys — never set it by hand | unset |

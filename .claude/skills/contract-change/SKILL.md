@@ -67,8 +67,9 @@ map before touching any stage:
 3. **Poll signed tx**: the e2e reconstructs a typed ethers `Transaction`
    from the request + response and verifies it recovers to the caller's
    epsilon-derived account.
-4. **Settle**: the client's verify circuits (`verifyResponse`,
-   `verifyCheckAndDoubleResponse`, `verifyFailureResponse`) verify a
+4. **Settle**: the client's verify circuits (`verifyBoolResponse`,
+   `verifyCheckAndDoubleResponse`, `verifyEmptyResponse`,
+   `verifyFailureResponse`) verify a
    secp256k1 ECDSA attestation IN-CIRCUIT against the response key pinned at
    initialise, over the request id, block height, output kind and the
    attested output, route on the verified kind, and **remove the request**

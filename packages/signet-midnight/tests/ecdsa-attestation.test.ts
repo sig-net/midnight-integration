@@ -2,7 +2,7 @@
 // verify circuits. The output hash TS twin (`calculateAttestedOutputHash`) is
 // pinned byte-for-byte against the fixed-width oracle circuits
 // circuits.compact exports, and the signing helper is checked against the
-// COMPILED verification circuits (`pureCircuits.verifyRespondBidirectionalEvent32`
+// COMPILED verification circuits (`pureCircuits.verifyRespondBidirectionalEvent34`
 // with the output, `pureCircuits.verifyRespondBidirectionalAttestationV1`
 // without it), the same checks client contracts run in-circuit at claim
 // time, so the off-chain signer and the on-chain verifier are pinned against
@@ -61,14 +61,13 @@ const IMPOSTER_PUBLIC = secp256k1PublicKeyOf(IMPOSTER_SECRET);
 const REQUEST_ID = bytes(32, 0x2f);
 const BLOCK_HEIGHT = 21_000_000n;
 
-// A 32-byte serialised output (one ABI word's worth) for the verify tests.
-// The exact unpadded respond payload of a real request follows from its
-// output schema. The verify circuit never inspects the content.
-const OUTPUT_32 = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+// A serialised Bytes<32> output (the two version bytes, then one ABI word's
+// worth) for the verify tests. The verify circuit never inspects the content.
+const OUTPUT_34 = Uint8Array.from([0, 0, ...Array.from({ length: 32 }, (_, i) => i + 1)]);
 
 /**
  * Sign a REAL respond-bidirectional response for (requestId, BLOCK_HEIGHT,
- * outputKind, OUTPUT_32) with `secretKey`, exactly like the MPC. The
+ * outputKind, OUTPUT_34) with `secretKey`, exactly like the MPC. The
  * signature lands in stored form (full R point), the ledger shape.
  */
 const respond = (
@@ -77,7 +76,7 @@ const respond = (
   outputKind: OutputKind,
 ): RespondBidirectionalEvent =>
   attestRespondBidirectional(
-    { requestId, blockHeight: BLOCK_HEIGHT, outputKind, serializedOutput: OUTPUT_32 },
+    { requestId, blockHeight: BLOCK_HEIGHT, outputKind, serializedOutput: OUTPUT_34 },
     secretKey,
   );
 
@@ -90,10 +89,11 @@ describe("calculateAttestedOutputHash (TS twin) x fixed-width oracle circuits", 
   // align the preimage the same way).
   const oracles = [
     { width: 0, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash0(out) },
-    { width: 1, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash1(out) },
     { width: 2, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash2(out) },
-    { width: 32, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash32(out) },
-    { width: 100, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash100(out) },
+    { width: 3, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash3(out) },
+    { width: 4, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash4(out) },
+    { width: 34, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash34(out) },
+    { width: 102, oracle: (out: Uint8Array) => signetCircuits.calculateAttestedOutputHash102(out) },
   ] as const;
 
   const outputsOf = (width: number): Uint8Array[] => [
@@ -120,55 +120,55 @@ describe("calculateAttestedOutputHash (TS twin) x fixed-width oracle circuits", 
 
   it("does not commit to the width: trailing zero bytes hash alike", () => {
     // Why the attestation commits to serializedOutputLength beside the hash.
-    expect(signetCircuits.calculateAttestedOutputHash2(Uint8Array.from([1, 0]))).toEqual(
-      signetCircuits.calculateAttestedOutputHash1(Uint8Array.from([1])),
+    expect(signetCircuits.calculateAttestedOutputHash4(Uint8Array.from([0, 0, 1, 0]))).toEqual(
+      signetCircuits.calculateAttestedOutputHash3(Uint8Array.from([0, 0, 1])),
     );
-    expect(calculateAttestedOutputHash(Uint8Array.from([1, 0]))).toEqual(
-      calculateAttestedOutputHash(Uint8Array.from([1])),
+    expect(calculateAttestedOutputHash(Uint8Array.from([0, 0, 1, 0]))).toEqual(
+      calculateAttestedOutputHash(Uint8Array.from([0, 0, 1])),
     );
   });
 
   it("leaves byte 31 zero: the field element occupies the low 31 bytes", () => {
-    expect(calculateAttestedOutputHash(OUTPUT_32).at(31)).toBe(0);
+    expect(calculateAttestedOutputHash(OUTPUT_34).at(31)).toBe(0);
   });
 });
 
 describe("verifyAttestedOutput (TS twin) x fixed-width verifyAttestedOutputV1 oracles", () => {
   // The same width-and-hash check the event verifier runs, taken over values
   // so a contract can check an output against the length and hash it stored.
-  const ONE = Uint8Array.from([1]);
-  const ONE_HASH = calculateAttestedOutputHash(ONE);
+  const TRUE = Uint8Array.from([0, 0, 1]);
+  const TRUE_HASH = calculateAttestedOutputHash(TRUE);
   const cases = [
-    { name: "the attested output", output: ONE, length: 1n, hash: ONE_HASH, expected: true },
+    { name: "the attested output", output: TRUE, length: 3n, hash: TRUE_HASH, expected: true },
     {
       name: "another output of the attested width",
-      output: Uint8Array.from([2]),
-      length: 1n,
-      hash: ONE_HASH,
+      output: Uint8Array.from([0, 0, 0]),
+      length: 3n,
+      hash: TRUE_HASH,
       expected: false,
     },
-    { name: "a wrong attested length", output: ONE, length: 2n, hash: ONE_HASH, expected: false },
+    { name: "a wrong attested length", output: TRUE, length: 4n, hash: TRUE_HASH, expected: false },
     {
       name: "a wrong attested hash",
-      output: ONE,
-      length: 1n,
-      hash: calculateAttestedOutputHash(Uint8Array.from([2])),
+      output: TRUE,
+      length: 3n,
+      hash: calculateAttestedOutputHash(Uint8Array.from([0, 0, 0])),
       expected: false,
     },
     {
-      // Same hash as [1]: only the length check refuses it.
+      // Same hash as TRUE: only the length check refuses it.
       name: "the attested output with a trailing zero byte",
-      output: Uint8Array.from([1, 0]),
-      length: 1n,
-      hash: ONE_HASH,
+      output: Uint8Array.from([0, 0, 1, 0]),
+      length: 3n,
+      hash: TRUE_HASH,
       expected: false,
     },
   ];
 
   const oracle = (output: Uint8Array, length: bigint, hash: Uint8Array): boolean =>
-    output.length === 1
-      ? signetCircuits.verifyAttestedOutput1(output, length, hash)
-      : signetCircuits.verifyAttestedOutput2(output, length, hash);
+    output.length === 3
+      ? signetCircuits.verifyAttestedOutput3(output, length, hash)
+      : signetCircuits.verifyAttestedOutput4(output, length, hash);
 
   it.each(cases)("$name: $expected", ({ output, length, hash, expected }) => {
     expect(oracle(output, length, hash)).toBe(expected);
@@ -179,13 +179,13 @@ describe("verifyAttestedOutput (TS twin) x fixed-width verifyAttestedOutputV1 or
 describe("calculateSignetAttestationDigest", () => {
   it("is the compiled digest over the output's width and hash", () => {
     for (const kind of OUTPUT_KINDS) {
-      expect(calculateSignetAttestationDigest(REQUEST_ID, BLOCK_HEIGHT, kind, OUTPUT_32)).toEqual(
+      expect(calculateSignetAttestationDigest(REQUEST_ID, BLOCK_HEIGHT, kind, OUTPUT_34)).toEqual(
         signetCircuits.calculateSignetAttestationDigestV1(
           REQUEST_ID,
           BLOCK_HEIGHT,
           kind,
-          32n,
-          calculateAttestedOutputHash(OUTPUT_32),
+          34n,
+          calculateAttestedOutputHash(OUTPUT_34),
         ),
       );
     }
@@ -196,7 +196,7 @@ describe("calculateSignetAttestationDigest", () => {
       REQUEST_ID,
       BLOCK_HEIGHT,
       OutputKind.executed,
-      OUTPUT_32,
+      OUTPUT_34,
     );
     expect(digest).toHaveLength(32);
     expect(
@@ -204,7 +204,7 @@ describe("calculateSignetAttestationDigest", () => {
         bytes(32, 0xab),
         BLOCK_HEIGHT,
         OutputKind.executed,
-        OUTPUT_32,
+        OUTPUT_34,
       ),
     ).not.toEqual(digest);
     expect(
@@ -212,11 +212,11 @@ describe("calculateSignetAttestationDigest", () => {
         REQUEST_ID,
         BLOCK_HEIGHT + 1n,
         OutputKind.executed,
-        OUTPUT_32,
+        OUTPUT_34,
       ),
     ).not.toEqual(digest);
     expect(
-      calculateSignetAttestationDigest(REQUEST_ID, BLOCK_HEIGHT, OutputKind.failed, OUTPUT_32),
+      calculateSignetAttestationDigest(REQUEST_ID, BLOCK_HEIGHT, OutputKind.failed, OUTPUT_34),
     ).not.toEqual(digest);
     expect(
       calculateSignetAttestationDigest(
@@ -260,13 +260,13 @@ describe("calculateSignetAttestationDigest", () => {
       REQUEST_ID,
       BLOCK_HEIGHT,
       OutputKind.executed,
-      OUTPUT_32,
+      OUTPUT_34,
     );
     expect(digest.at(31)).toBe(0);
   });
 });
 
-describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestationDigest", () => {
+describe("verifyRespondBidirectionalEvent34 (compiled circuit) x signAttestationDigest", () => {
   const valid = respond(MPC_SECRET, REQUEST_ID, OutputKind.executed);
   const validSig = mpcSignatureToEcdsaSignature(valid.signature);
 
@@ -282,7 +282,7 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
     {
       name: "a genuine response verifies against the signing key",
       event: valid,
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: true,
     },
@@ -295,21 +295,21 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
           s: SECP256K1_ORDER - validSig.s,
         }),
       },
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: true,
     },
     {
       name: "fails against a different public key",
       event: valid,
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: IMPOSTER_PUBLIC,
       expected: false,
     },
     {
       name: "fails when the posted request id was tampered with",
       event: { ...valid, requestId: bytes(32, 0xab) },
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: false,
     },
@@ -317,7 +317,7 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
       name: "fails when the presented output differs from what was signed",
       event: valid,
       serializedOutput: (() => {
-        const out = new Uint8Array(OUTPUT_32);
+        const out = new Uint8Array(OUTPUT_34);
         out[7] = 0xff;
         return out;
       })(),
@@ -327,14 +327,14 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
     {
       name: "fails when the posted block height was tampered with",
       event: { ...valid, blockHeight: BLOCK_HEIGHT + 1n },
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: false,
     },
     {
       name: "fails when the posted output kind was tampered with",
       event: { ...valid, outputKind: OutputKind.failed },
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: false,
     },
@@ -342,16 +342,16 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
       name: "fails when the posted output hash was replaced by the presented output's",
       event: {
         ...valid,
-        outputHash: calculateAttestedOutputHash(bytes(32, 0x77)),
+        outputHash: calculateAttestedOutputHash(bytes(34, 0x77)),
       },
-      serializedOutput: bytes(32, 0x77),
+      serializedOutput: bytes(34, 0x77),
       pk: MPC_PUBLIC,
       expected: false,
     },
     {
       name: "fails when the posted output length was tampered with",
-      event: { ...valid, serializedOutputLength: 33n },
-      serializedOutput: OUTPUT_32,
+      event: { ...valid, serializedOutputLength: 35n },
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: false,
     },
@@ -364,14 +364,14 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
           s: validSig.s + 1n,
         }),
       },
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: false,
     },
     {
       name: "fails for an imposter's signature over the same content",
       event: respond(IMPOSTER_SECRET, REQUEST_ID, OutputKind.executed),
-      serializedOutput: OUTPUT_32,
+      serializedOutput: OUTPUT_34,
       pk: MPC_PUBLIC,
       expected: false,
     },
@@ -381,7 +381,7 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
     // The client's exact claim path: the record as read, flipped to the
     // circuit-input form at the circuit call.
     expect(
-      signetCircuits.verifyRespondBidirectionalEvent32(
+      signetCircuits.verifyRespondBidirectionalEvent34(
         serializedOutput,
         respondBidirectionalEventToCircuitInput(event),
         pk,
@@ -393,7 +393,7 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
     // Pins the circuit-input convention itself: the circuit reads the
     // signature scalars little-endian, so the big-endian wire record must be
     // passed through respondBidirectionalEventToCircuitInput first.
-    expect(signetCircuits.verifyRespondBidirectionalEvent32(OUTPUT_32, valid, MPC_PUBLIC)).toBe(
+    expect(signetCircuits.verifyRespondBidirectionalEvent34(OUTPUT_34, valid, MPC_PUBLIC)).toBe(
       false,
     );
   });
@@ -425,7 +425,7 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
   it("returns false for a malformed stored signature rather than throwing", () => {
     expect(
       verifyRespondBidirectionalEvent(
-        OUTPUT_32,
+        OUTPUT_34,
         { ...valid, signature: { ...valid.signature, recoveryId: 2n } },
         MPC_PUBLIC,
       ),
@@ -438,14 +438,16 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
         requestId: REQUEST_ID,
         blockHeight: BLOCK_HEIGHT,
         outputKind: OutputKind.executed,
-        serializedOutput: Uint8Array.from([1]),
+        serializedOutput: Uint8Array.from([0, 0, 1]),
       },
       MPC_SECRET,
     );
-    expect(verifyRespondBidirectionalEvent(Uint8Array.from([1]), attested, MPC_PUBLIC)).toBe(true);
-    expect(verifyRespondBidirectionalEvent(Uint8Array.from([1, 0]), attested, MPC_PUBLIC)).toBe(
-      false,
+    expect(verifyRespondBidirectionalEvent(Uint8Array.from([0, 0, 1]), attested, MPC_PUBLIC)).toBe(
+      true,
     );
+    expect(
+      verifyRespondBidirectionalEvent(Uint8Array.from([0, 0, 1, 0]), attested, MPC_PUBLIC),
+    ).toBe(false);
   });
 
   it("the recovery id recovers the signing key from the digest", () => {
@@ -453,7 +455,7 @@ describe("verifyRespondBidirectionalEvent32 (compiled circuit) x signAttestation
       REQUEST_ID,
       BLOCK_HEIGHT,
       OutputKind.executed,
-      OUTPUT_32,
+      OUTPUT_34,
     );
     const sig = signAttestationDigest(digest, MPC_SECRET);
     expect([0, 1]).toContain(sig.recoveryId);
@@ -533,7 +535,7 @@ describe("verifyRespondBidirectionalAttestationV1 (compiled circuit): no output 
       REQUEST_ID,
       BLOCK_HEIGHT,
       OutputKind.executed,
-      OUTPUT_32,
+      OUTPUT_34,
     );
     const forged: RespondBidirectionalEvent = {
       ...valid,
@@ -593,11 +595,31 @@ describe("verifyRespondBidirectionalEvent0 (compiled circuit): a failure's empty
   it("the empty output is distinct from a one-byte zero output: the digest commits to the width", () => {
     expect(verifyRespondBidirectionalEvent(Uint8Array.from([0]), failed, MPC_PUBLIC)).toBe(false);
   });
+
+  it("the empty output is distinct from the two version bytes of an executed call that returns nothing", () => {
+    const executedWithoutValue = attestRespondBidirectional(
+      {
+        requestId: REQUEST_ID,
+        blockHeight: BLOCK_HEIGHT,
+        outputKind: OutputKind.executed,
+        serializedOutput: Uint8Array.from([0, 0]),
+      },
+      MPC_SECRET,
+    );
+    expect(executedWithoutValue.serializedOutputLength).toBe(2n);
+    expect(executedWithoutValue.outputHash).toEqual(
+      signetCircuits.calculateAttestedOutputHash2(Uint8Array.from([0, 0])),
+    );
+    expect(verifyRespondBidirectionalEvent(EMPTY, executedWithoutValue, MPC_PUBLIC)).toBe(false);
+    expect(
+      verifyRespondBidirectionalEvent(Uint8Array.from([0, 0]), executedWithoutValue, MPC_PUBLIC),
+    ).toBe(true);
+  });
 });
 
 describe("ecdsaSignatureToMpcSignature x mpcSignatureToEcdsaSignature", () => {
   const SCALAR_SIG = signAttestationDigest(
-    calculateSignetAttestationDigest(REQUEST_ID, BLOCK_HEIGHT, OutputKind.executed, OUTPUT_32),
+    calculateSignetAttestationDigest(REQUEST_ID, BLOCK_HEIGHT, OutputKind.executed, OUTPUT_34),
     MPC_SECRET,
   );
   const STORED = ecdsaSignatureToMpcSignature(SCALAR_SIG);

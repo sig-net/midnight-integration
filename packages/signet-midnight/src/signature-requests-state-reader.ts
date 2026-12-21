@@ -11,7 +11,7 @@
 // drop gate ({@link lookupSignetRequestAt}) binding the record to the
 // contract it was read from and to the id it is filed under.
 
-import type { AlignedValue } from "@midnight-ntwrk/compact-runtime";
+import type { AlignedValue } from "@midnightntwrk/compact-runtime-v1";
 
 import { bytesToHex, stripHexPrefix } from "./byte-codecs.ts";
 import { decodeExactly } from "./compact-descriptors.ts";

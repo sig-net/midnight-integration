@@ -138,7 +138,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
       // The response key is derived from the CALLER's own address (setup step
       // ensureMpcResponseKey, after the deploy), so it cannot be a
       // constructor argument: the contract stores it verbatim via the
-      // one-shot initialise circuit, and verifyResponse reads it
+      // one-shot initialise circuit, and verifyBoolResponse reads it
       // straight from the ledger. Idempotent across reruns: an existing
       // stored key is checked against MPC_RESPONSE_KEY and the call skipped
       // (the shared ensureMpcResponseKeyStored helper does all of this).
@@ -345,7 +345,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
   );
 
   it(
-    "verifyResponse [signet-caller contract method call]: verify an ECDSA respond-bidirectional response in-circuit and consume the request",
+    "verifyBoolResponse [signet-caller contract method call]: verify an ECDSA respond-bidirectional response in-circuit and consume the request",
     async () => {
       // The fakenet posts its own respond-bidirectional response only after
       // observing the requested transaction on the target chain: the
@@ -363,21 +363,21 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
       const requestKey = requestIdBytes(signatureRequestId);
 
       // Rerun against a kept contract address: if a prior run already
-      // verified this request the entry is gone and verifyResponse would
+      // verified this request the entry is gone and verifyBoolResponse would
       // reject with "Request not found", so skip cleanly.
       if (!(await readRequestIds(context)).has(signatureRequestId)) {
         logSkip(
-          "verifyResponse",
+          "verifyBoolResponse",
           `request ${signatureRequestId} already verified (not on the ledger)`,
         );
         return;
       }
 
       // A successful remote execution's serialised output: the caller's
-      // output schema is a single bool, whose attested Borsh encoding is ONE
-      // byte (0x01 = true), exactly what the MPC posts for a succeeded call,
-      // attested at the block it executed in.
-      const serializedOutput = Uint8Array.from([1]);
+      // output schema is a single bool, whose attested serialisation is the
+      // two version bytes then 0x01 for true, exactly what the MPC posts for
+      // a succeeded call, attested at the block it executed in.
+      const serializedOutput = Uint8Array.of(0, 0, 1);
 
       const responseSecretKey = deriveMidnightResponseSecretKey(
         hexToBytes(stripHexPrefix(requireEnv("MPC_ROOT_KEY"))),
@@ -392,13 +392,13 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
         responseSecretKey,
       );
 
-      // No key argument: verifyResponse reads the stored MPC response key
+      // No key argument: verifyBoolResponse reads the stored MPC response key
       // straight from the ledger (the initialise leg put it there), and takes
       // the response record in the circuit-input form
       // (respondBidirectionalEventToCircuitInput flips bigR.x and s). The record
       // never carries the output: the circuit checks the output handed in
       // beside it against the record's width and hash.
-      await context.caller.callTx.verifyResponse(
+      await context.caller.callTx.verifyBoolResponse(
         respondBidirectionalEventToCircuitInput(attestation),
         serializedOutput,
       );
@@ -416,7 +416,9 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller generic e2e",
           await new Promise((resolve) => setTimeout(resolve, 1000));
         }
       }
-      expect(stillPresent, "verifyResponse must consume the request from the ledger").toBe(false);
+      expect(stillPresent, "verifyBoolResponse must consume the request from the ledger").toBe(
+        false,
+      );
 
       banner([
         `Request ${signatureRequestId} verified and consumed.`,

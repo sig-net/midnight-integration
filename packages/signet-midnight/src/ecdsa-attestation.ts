@@ -18,7 +18,7 @@ import {
   type Secp256k1Point,
   transientHash,
   upgradeFromTransient,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v1";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { decodeBase58, Signature, toBeHex } from "ethers";
 
@@ -34,7 +34,7 @@ import type { RequestId } from "./signet-requests.ts";
 
 // Re-exported because it appears throughout this module's public signatures:
 // SDK consumers shouldn't have to depend on compact-runtime just for the type.
-export type { Secp256k1Point } from "@midnight-ntwrk/compact-runtime";
+export type { Secp256k1Point } from "@midnightntwrk/compact-runtime-v1";
 
 /** secp256k1 curve (group) order n. */
 export const SECP256K1_ORDER = secp256k1.Point.Fn.ORDER;

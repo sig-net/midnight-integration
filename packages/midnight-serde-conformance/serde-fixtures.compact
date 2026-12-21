@@ -3,19 +3,53 @@ import CompactStandardLibrary;
 
 export struct Result { ok: Boolean; amount: Uint<128>; }
 export enum Status { Pending, Ready, Done }
-export pure circuit serResult(value: Result): Bytes<17> { return serialize<Result, 17>(value); }
-export pure circuit deResult(bytes: Bytes<17>): Result { return deserialize<Result, 17>(bytes); }
-export pure circuit serU8(value: Uint<8>): Bytes<1> { return serialize<Uint<8>, 1>(value); }
-export pure circuit serU16(value: Uint<16>): Bytes<2> { return serialize<Uint<16>, 2>(value); }
-export pure circuit serU32(value: Uint<32>): Bytes<4> { return serialize<Uint<32>, 4>(value); }
-export pure circuit serU64(value: Uint<64>): Bytes<8> { return serialize<Uint<64>, 8>(value); }
-export pure circuit serU128(value: Uint<128>): Bytes<16> { return serialize<Uint<128>, 16>(value); }
-export pure circuit serBytes(value: Bytes<4>): Bytes<4> { return serialize<Bytes<4>, 4>(value); }
-export pure circuit serVector(value: Vector<3, Uint<16>>): Bytes<6> { return serialize<Vector<3, Uint<16>>, 6>(value); }
-export pure circuit serMaybe(value: Maybe<Uint<64>>): Bytes<9> { return serialize<Maybe<Uint<64>>, 9>(value); }
-export pure circuit serEither(value: Either<Uint<16>, Bytes<4>>): Bytes<7> { return serialize<Either<Uint<16>, Bytes<4>>, 7>(value); }
-export pure circuit serStatus(value: Status): Bytes<1> { return serialize<Status, 1>(value); }
-export pure circuit deU12(bytes: Bytes<2>): Uint<12> { return deserialize<Uint<12>, 2>(bytes); }
-export pure circuit deBool(bytes: Bytes<1>): Boolean { return deserialize<Boolean, 1>(bytes); }
-export pure circuit serNone(): Bytes<9> { return serialize<Maybe<Uint<64>>, 9>(none<Uint<64>>()); }
-export pure circuit serEmpty(): Bytes<1> { return serialize<[Bytes<0>, Uint<8>], 1>([Bytes [], 90]); }
+export pure circuit serResult(value: Result): Bytes<19> { return serialize<Result, 19>(value); }
+export pure circuit deResult(bytes: Bytes<19>): Result { return deserialize<Result, 19>(bytes); }
+export pure circuit serU8(value: Uint<8>): Bytes<3> { return serialize<Uint<8>, 3>(value); }
+export pure circuit serU16(value: Uint<16>): Bytes<4> { return serialize<Uint<16>, 4>(value); }
+export pure circuit serU32(value: Uint<32>): Bytes<6> { return serialize<Uint<32>, 6>(value); }
+export pure circuit serU64(value: Uint<64>): Bytes<10> { return serialize<Uint<64>, 10>(value); }
+export pure circuit serU128(value: Uint<128>): Bytes<18> { return serialize<Uint<128>, 18>(value); }
+export pure circuit serBytes(value: Bytes<4>): Bytes<6> { return serialize<Bytes<4>, 6>(value); }
+export pure circuit serVector(value: Vector<3, Uint<16>>): Bytes<8> { return serialize<Vector<3, Uint<16>>, 8>(value); }
+export pure circuit serMaybe(value: Maybe<Uint<64>>): Bytes<11> { return serialize<Maybe<Uint<64>>, 11>(value); }
+export pure circuit serEither(value: Either<Uint<16>, Bytes<4>>): Bytes<9> { return serialize<Either<Uint<16>, Bytes<4>>, 9>(value); }
+export pure circuit serStatus(value: Status): Bytes<3> { return serialize<Status, 3>(value); }
+export pure circuit deU12(bytes: Bytes<4>): Uint<12> { return deserialize<Uint<12>, 4>(bytes); }
+export pure circuit deBool(bytes: Bytes<3>): Boolean { return deserialize<Boolean, 3>(bytes); }
+export pure circuit serNone(): Bytes<11> { return serialize<Maybe<Uint<64>>, 11>(none<Uint<64>>()); }
+export pure circuit serEmpty(): Bytes<3> { return serialize<[Bytes<0>, Uint<8>], 3>([Bytes [], 90]); }
+export pure circuit serPaddedResult(value: Result): Bytes<32> { return serialize<Result, 32>(value); }
+export pure circuit deStatus(bytes: Bytes<3>): Status { return deserialize<Status, 3>(bytes); }
+export pure circuit dePaddedResult(bytes: Bytes<32>): Result { return deserialize<Result, 32>(bytes); }
+export pure circuit serNoFields(): Bytes<2> { return serialize<[], 2>([]); }
+export pure circuit deNoFields(bytes: Bytes<2>): [] { return deserialize<[], 2>(bytes); }
+export struct Inner { flag: Boolean; amount: Uint<32>; }
+export struct Composed {
+  inner: Inner;
+  items: Vector<2, Inner>;
+  digest: Maybe<Bytes<4>>;
+  choice: Either<Inner, Uint<16>>;
+  pair: [Uint<8>, Uint<64>];
+  done: Boolean;
+}
+export enum Wide {
+  V0, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15,
+  V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31,
+  V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47,
+  V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59, V60, V61, V62, V63,
+  V64, V65, V66, V67, V68, V69, V70, V71, V72, V73, V74, V75, V76, V77, V78, V79,
+  V80, V81, V82, V83, V84, V85, V86, V87, V88, V89, V90, V91, V92, V93, V94, V95,
+  V96, V97, V98, V99, V100, V101, V102, V103, V104, V105, V106, V107, V108, V109, V110, V111,
+  V112, V113, V114, V115, V116, V117, V118, V119, V120, V121, V122, V123, V124, V125, V126, V127,
+  V128, V129, V130, V131, V132, V133, V134, V135, V136, V137, V138, V139, V140, V141, V142, V143,
+  V144, V145, V146, V147, V148, V149, V150, V151, V152, V153, V154, V155, V156, V157, V158, V159,
+  V160, V161, V162, V163, V164, V165, V166, V167, V168, V169, V170, V171, V172, V173, V174, V175,
+  V176, V177, V178, V179, V180, V181, V182, V183, V184, V185, V186, V187, V188, V189, V190, V191,
+  V192, V193, V194, V195, V196, V197, V198, V199, V200, V201, V202, V203, V204, V205, V206, V207,
+  V208, V209, V210, V211, V212, V213, V214, V215, V216, V217, V218, V219, V220, V221, V222, V223,
+  V224, V225, V226, V227, V228, V229, V230, V231, V232, V233, V234, V235, V236, V237, V238, V239,
+  V240, V241, V242, V243, V244, V245, V246, V247, V248, V249, V250, V251, V252, V253, V254, V255
+}
+export pure circuit serComposed(value: Composed): Bytes<40> { return serialize<Composed, 40>(value); }
+export pure circuit serWide(value: Wide): Bytes<3> { return serialize<Wide, 3>(value); }

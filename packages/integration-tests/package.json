@@ -15,9 +15,9 @@
   },
   "dependencies": {
     "@midnight-integration/test-caller-contract": "*",
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
-    "@midnight-ntwrk/midnight-js": "5.0.0",
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0",
+    "@midnightntwrk/compact-runtime-v1": "0.23.0",
+    "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.1-0-pre.51c6c647",
     "@sig-net/midnight": "workspace:*",
     "@sig-net/midnight-contract-deploy": "workspace:*",
     "ethers": "^6.17.0"
