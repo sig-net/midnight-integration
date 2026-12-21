@@ -1,6 +1,6 @@
 // How much NIGHT it takes to generate a given amount of DUST in a given time.
 
-import type * as ledger from "@midnightntwrk/ledger-v9";
+import * as ledger from "@midnightntwrk/ledger-v9";
 
 import { formatDust, formatNight } from "./format-amounts.ts";
 
@@ -64,4 +64,19 @@ export function formatNightToGenerateDust(dust: bigint, rates: DustGenerationRat
     `  at the generation cap, reached after about ${String(daysToCap)} day(s): ` +
       `${formatNight(nightToGenerateDust(dust, secondsToCap + 1n, rates))} NIGHT`,
   ].join("\n");
+}
+
+/**
+ * The NIGHT that generates a transaction's fee before balancing, at the
+ * ledger's initial dust rates, under a heading that says balancing is extra.
+ *
+ * @param feeBeforeBalancing - The fee before balancing, in DUST base units
+ *   (see `calculateTransactionFeeBeforeBalancing`).
+ * @returns The heading and the table of {@link formatNightToGenerateDust}.
+ */
+export function formatNightToGenerateFeeBeforeBalancing(feeBeforeBalancing: bigint): string {
+  return `computed from the fee before balancing, so balancing is extra:\n${formatNightToGenerateDust(
+    feeBeforeBalancing,
+    ledger.LedgerParameters.initialParameters().dust,
+  )}`;
 }

@@ -218,8 +218,10 @@ export async function compileSignetResponder(env: NodeJS.ProcessEnv): Promise<vo
  * Run a fee-paying call (a deploy, a root-to-child funding transfer) and
  * translate the one opaque node rejection a local stack produces. Waiting
  * for DUST is not this function's job: the deploy plumbing retries the
- * balancing step itself while dust generates, and a wallet with nothing to
- * generate from fails fast in `ensureFeeReady` with a funding hint.
+ * balancing step itself while dust generates, and a wallet with no NIGHT to
+ * generate from fails fast with a funding hint, in `ensureFeeReady` when its
+ * DUST is below the fee it is asked for and in `coverBalancedTransactionFee`
+ * when its DUST is below a deploy's whole fee.
  *
  * @param what - Step label for the error message.
  * @param action - The fee-paying call.
