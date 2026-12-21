@@ -8,7 +8,10 @@ import * as ledger from "@midnightntwrk/ledger-v9";
 import { redactUrlToOrigin } from "@sig-net/midnight";
 
 import { type DeployConfig, type DeployTransaction, getDeployConfig } from "./plumbing/deploy.ts";
-import { formatNightToGenerateDust } from "./plumbing/dust-generation.ts";
+import {
+  formatNightToGenerateDust,
+  formatNightToGenerateFeeBeforeBalancing,
+} from "./plumbing/dust-generation.ts";
 import { envOrUndefined } from "./plumbing/env.ts";
 import { formatDust } from "./plumbing/format-amounts.ts";
 import {
@@ -16,7 +19,6 @@ import {
   accountFunding,
   coverBalancedTransactionFee,
   formatFunding,
-  formatNightToGenerateFeeBeforeBalancing,
   formatUtxoBreakdown,
 } from "./plumbing/funding.ts";
 import {

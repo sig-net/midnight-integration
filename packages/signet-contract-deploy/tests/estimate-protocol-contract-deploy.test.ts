@@ -7,8 +7,10 @@ import {
   type DeployTransactionBuilder,
   estimateProtocolContractDeploy,
 } from "../src/deploy-protocol-contract.ts";
-import { formatNightToGenerateDust } from "../src/plumbing/dust-generation.ts";
-import { formatNightToGenerateFeeBeforeBalancing } from "../src/plumbing/funding.ts";
+import {
+  formatNightToGenerateDust,
+  formatNightToGenerateFeeBeforeBalancing,
+} from "../src/plumbing/dust-generation.ts";
 import { getMidnightNodeConfig } from "../src/plumbing/midnight-node-config.ts";
 import {
   deriveAccountKeys,

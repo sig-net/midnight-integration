@@ -2,11 +2,8 @@ import { WalletError } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  coverBalancedTransactionFee,
-  formatNightToGenerateFeeBeforeBalancing,
-  WalletUnfundedError,
-} from "../src/plumbing/funding.ts";
+import { formatNightToGenerateFeeBeforeBalancing } from "../src/plumbing/dust-generation.ts";
+import { coverBalancedTransactionFee, WalletUnfundedError } from "../src/plumbing/funding.ts";
 import {
   deriveAccountKeys,
   deriveAddresses,
