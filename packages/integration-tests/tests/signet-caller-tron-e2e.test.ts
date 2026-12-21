@@ -439,7 +439,7 @@ describe.skipIf(!process.env.RUN_INTEGRATION_TESTS)("signet-caller Tron e2e", ()
     );
 
     it(
-      `${leg.name} verify [signet-caller contract method call]: ${leg.outcome === OutputKind.executed ? "verifyTronResponse settles the attested true at width 1" : "verifyTronFailureResponse settles the attestation at width 0"}`,
+      `${leg.name} verify [signet-caller contract method call]: ${leg.outcome === OutputKind.executed ? "verifyTronResponse settles the attested true at width 3" : "verifyTronFailureResponse settles the attestation at width 0"}`,
       async () => {
         expect(attestedEvent).toBeDefined();
         const context = await session.callerContext();
