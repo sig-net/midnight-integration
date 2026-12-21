@@ -20,9 +20,9 @@ import { envOrUndefined } from "@sig-net/midnight-contract-deploy";
 import {
   accountFunding,
   buildDeployTransaction,
+  coverBalancedTransactionFee,
   deriveAccountKeys,
   deriveAddresses,
-  ensureFeeReady,
   formatFunding,
   formatUtxoBreakdown,
   getDeployConfig,
@@ -89,7 +89,8 @@ export interface CallerDeployment {
  * @throws {Error} If `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` is malformed, disagrees
  *   with the published signet signer or is unset where none is published, the
  *   identity secret is malformed, the deployer wallet holds no NIGHT to pay
- *   fees with, or submission fails.
+ *   fees with, its DUST does not come to cover the deploy's whole fee
+ *   (see `coverBalancedTransactionFee`), or submission fails.
  */
 export async function deployCaller(
   env: Record<string, string | undefined> = process.env,
@@ -121,7 +122,6 @@ export async function deployCaller(
     async (facade, state) => {
       const funding = accountFunding(state, deriveAddresses(accountKeys, networkId));
       console.log(`deployer balance: ${formatFunding(funding)}\n${formatUtxoBreakdown(state)}`);
-      await ensureFeeReady(facade, accountKeys, state, networkId, getFaucetUrl(env, networkId));
 
       const deployTransaction = await buildDeployTransaction(
         callerCompiledContract,
@@ -133,6 +133,14 @@ export async function deployCaller(
       );
       console.log(`contract address (pre-submit): ${deployTransaction.contractAddress}`);
 
+      await coverBalancedTransactionFee(
+        facade,
+        accountKeys,
+        state,
+        networkId,
+        getFaucetUrl(env, networkId),
+        deployTransaction.serializedTransaction,
+      );
       const submittedTxId = await submitUnprovenTransaction(
         facade,
         accountKeys,
