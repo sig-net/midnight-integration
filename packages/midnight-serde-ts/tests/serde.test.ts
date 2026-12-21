@@ -44,7 +44,9 @@ describe("Compact serialisation", () => {
     expect(bytes.subarray(19)).toEqual(new Uint8Array(109));
     expect(compactDeserialize(RESULT, bytes)).toEqual(value);
     expect(compactSerialize(RESULT, value, 19)).toHaveLength(19);
-    expect(() => compactSerialize(RESULT, value, 18)).toThrow(RangeError);
+    expect(() => compactSerialize(RESULT, value, 18)).toThrow(
+      new RangeError("Output length must be an integer at least the version bytes plus the value"),
+    );
   });
   const outOfRange: { name: string; schema: Schema; value: CompactValue; error: string }[] = [
     { name: "u8 maximum + 1", schema: "u8", value: 256, error: "256 is outside u8" },
