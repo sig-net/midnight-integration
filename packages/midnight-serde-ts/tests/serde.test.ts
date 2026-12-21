@@ -71,6 +71,44 @@ describe("Compact serialisation", () => {
     { name: "u128 -1", schema: "u128", value: -1n, error: "-1 is outside u128" },
     { name: "i8 maximum + 1", schema: "i8", value: 128, error: "128 is outside i8" },
     { name: "i8 minimum - 1", schema: "i8", value: -129, error: "-129 is outside i8" },
+    { name: "i16 maximum + 1", schema: "i16", value: 2 ** 15, error: "32768 is outside i16" },
+    {
+      name: "i16 minimum - 1",
+      schema: "i16",
+      value: -(2 ** 15) - 1,
+      error: "-32769 is outside i16",
+    },
+    { name: "i32 maximum + 1", schema: "i32", value: 2 ** 31, error: "2147483648 is outside i32" },
+    {
+      name: "i32 minimum - 1",
+      schema: "i32",
+      value: -(2 ** 31) - 1,
+      error: "-2147483649 is outside i32",
+    },
+    {
+      name: "i64 maximum + 1",
+      schema: "i64",
+      value: 1n << 63n,
+      error: "9223372036854775808 is outside i64",
+    },
+    {
+      name: "i64 minimum - 1",
+      schema: "i64",
+      value: -(1n << 63n) - 1n,
+      error: "-9223372036854775809 is outside i64",
+    },
+    {
+      name: "i128 maximum + 1",
+      schema: "i128",
+      value: 1n << 127n,
+      error: "170141183460469231731687303715884105728 is outside i128",
+    },
+    {
+      name: "i128 minimum - 1",
+      schema: "i128",
+      value: -(1n << 127n) - 1n,
+      error: "-170141183460469231731687303715884105729 is outside i128",
+    },
     { name: "a fraction", schema: "u8", value: 1.5, error: "1.5 is not an integer of type u8" },
     { name: "NaN", schema: "u64", value: Number.NaN, error: "NaN is not an integer of type u64" },
     {
@@ -121,20 +159,67 @@ describe("Compact serialisation", () => {
     },
   ];
   it.each([
-    { schema: "u8", value: 255, bytes: Uint8Array.of(0, 0, 255) },
-    { schema: "u16", value: 65535, bytes: Uint8Array.of(0, 0, 255, 255) },
-    { schema: "u32", value: 2 ** 32 - 1, bytes: Uint8Array.of(0, 0, 255, 255, 255, 255) },
+    { bound: "maximum", schema: "u8", value: 255, bytes: Uint8Array.of(0, 0, 255) },
+    { bound: "maximum", schema: "u16", value: 65535, bytes: Uint8Array.of(0, 0, 255, 255) },
     {
+      bound: "maximum",
+      schema: "u32",
+      value: 2 ** 32 - 1,
+      bytes: Uint8Array.of(0, 0, 255, 255, 255, 255),
+    },
+    {
+      bound: "maximum",
       schema: "u64",
       value: (1n << 64n) - 1n,
       bytes: Uint8Array.of(0, 0, ...new Array<number>(8).fill(255)),
     },
     {
+      bound: "maximum",
       schema: "u128",
       value: (1n << 128n) - 1n,
       bytes: Uint8Array.of(0, 0, ...new Array<number>(16).fill(255)),
     },
-  ])("writes the maximum of $schema", ({ schema, value, bytes }) => {
+    { bound: "minimum", schema: "i8", value: -128, bytes: Uint8Array.of(0, 0, 128) },
+    { bound: "maximum", schema: "i8", value: 127, bytes: Uint8Array.of(0, 0, 127) },
+    { bound: "minimum", schema: "i16", value: -(2 ** 15), bytes: Uint8Array.of(0, 0, 0, 128) },
+    { bound: "maximum", schema: "i16", value: 2 ** 15 - 1, bytes: Uint8Array.of(0, 0, 255, 127) },
+    {
+      bound: "minimum",
+      schema: "i32",
+      value: -(2 ** 31),
+      bytes: Uint8Array.of(0, 0, 0, 0, 0, 128),
+    },
+    {
+      bound: "maximum",
+      schema: "i32",
+      value: 2 ** 31 - 1,
+      bytes: Uint8Array.of(0, 0, 255, 255, 255, 127),
+    },
+    {
+      bound: "minimum",
+      schema: "i64",
+      value: -(1n << 63n),
+      bytes: Uint8Array.of(0, 0, ...new Array<number>(7).fill(0), 128),
+    },
+    {
+      bound: "maximum",
+      schema: "i64",
+      value: (1n << 63n) - 1n,
+      bytes: Uint8Array.of(0, 0, ...new Array<number>(7).fill(255), 127),
+    },
+    {
+      bound: "minimum",
+      schema: "i128",
+      value: -(1n << 127n),
+      bytes: Uint8Array.of(0, 0, ...new Array<number>(15).fill(0), 128),
+    },
+    {
+      bound: "maximum",
+      schema: "i128",
+      value: (1n << 127n) - 1n,
+      bytes: Uint8Array.of(0, 0, ...new Array<number>(15).fill(255), 127),
+    },
+  ])("writes the $bound of $schema", ({ schema, value, bytes }) => {
     expect(compactSerialize(schema, value)).toEqual(bytes);
   });
   it.each(outOfRange)("refuses an integer outside its type: $name", ({ schema, value, error }) => {
