@@ -88,6 +88,14 @@ describe("isInsufficientDust", () => {
       expected: false,
     },
     {
+      name: "a refusal that names its DUST shortfall",
+      rejection: () =>
+        Promise.resolve(
+          new Error("Insufficient generated dust to cover registration fee (have 3, need 10)"),
+        ),
+      expected: true,
+    },
+    {
       name: "a plain error carrying the dust wallet's wording",
       rejection: () => Promise.resolve(new Error(DUST_REFUSAL.message)),
       expected: false,
