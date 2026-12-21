@@ -34,6 +34,17 @@ import {
 
 import type { HashDomain } from "./managed/contract/index.js";
 
+/**
+ * Raw serialised size of a struct or tuple: the compiler lays its members out
+ * back to back at fixed offsets, with no padding.
+ *
+ * @param members - One descriptor per member.
+ * @returns The sum of the members' raw sizes.
+ */
+function rawSize(members: readonly CompactType<unknown>[]): number {
+  return members.reduce((size, member) => size + member.rawSerializedSize, 0);
+}
+
 // Runtime descriptors of the Compact base types, at the same literals the
 // compiler emits.
 
@@ -257,17 +268,6 @@ export function compactTupleDescriptor<T extends unknown[]>(elements: {
       }) as T;
     },
   };
-}
-
-/**
- * Raw serialised size of a struct or tuple: the compiler lays its members out
- * back to back at fixed offsets, with no padding.
- *
- * @param members - One descriptor per member.
- * @returns The sum of the members' raw sizes.
- */
-function rawSize(members: readonly CompactType<unknown>[]): number {
-  return members.reduce((size, member) => size + member.rawSerializedSize, 0);
 }
 
 /**
