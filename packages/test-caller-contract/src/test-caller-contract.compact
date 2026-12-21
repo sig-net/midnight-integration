@@ -54,9 +54,9 @@ sealed ledger deployer: Bytes<32>;
 export ledger initialised: Counter;
 
 // field 6: the request map for the 69-byte ABI bool+uint256 output schema
-// (submitCheckAndDoubleRequest). One map per schema WIDTH is the growth
-// pattern: the notification names each map's field position, so the MPC
-// locates whichever map a request lives in. New fields append AFTER this
+// (submitCheckAndDoubleRequest). One map per output field width is the
+// growth pattern: the notification names each map's field position, so the
+// MPC locates whichever map a request lives in. New fields append AFTER this
 // one, existing positions stay fixed.
 export ledger signBidirectionalEventMap69: SignBidirectionalEventMapV1<EvmType2TxParams<1, 0, 0>, 69>;
 
