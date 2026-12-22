@@ -303,6 +303,7 @@ jobs:
           head="$(git rev-parse HEAD)"
           gh api "repos/$REPOSITORY/git/refs" -f ref="refs/heads/$branch" -f sha="$head" > /dev/null
           base64 -w0 packages/signet-midnight/src/constants.ts > /tmp/contents.b64
+          # shellcheck disable=SC2016
           gh api graphql \
             -f query='mutation($repo: String!, $branch: String!, $head: GitObjectID!, $msg: String!, $path: String!, $contents: Base64String!) { createCommitOnBranch(input: { branch: { repositoryNameWithOwner: $repo, branchName: $branch }, expectedHeadOid: $head, message: { headline: $msg }, fileChanges: { additions: [{ path: $path, contents: $contents }] } }) { commit { oid } } }' \
             -f repo="$REPOSITORY" -f branch="$branch" -f head="$head" \
