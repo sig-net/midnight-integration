@@ -128,12 +128,12 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
-          # Launcher pinned to compact-v0.5.3 (never releases/latest): the
+          # Launcher pinned to compact-v0.6.0 (never releases/latest): the
           # toolchain is frozen, so bump this tag deliberately.
           if ! command -v compact >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
-              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
-            echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
+              https://github.com/midnightntwrk/compact/releases/download/compact-v0.6.0/compact-installer.sh
+            echo "b82823c052e65a322722d8b129b104c3ca7673312eecc0d1f9e38d23bc0a1a8c  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
           # compactc 0.38.0 from the toolchain's LF home (LFDT-Minokawa/compact),
