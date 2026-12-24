@@ -108,8 +108,7 @@ jobs:
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
-          # Adopt the on-disk version, or wire its symlinks should the launcher fail.
-          compact update 0.38.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
@@ -220,8 +219,7 @@ jobs:
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
-          # Adopt the on-disk version, or wire its symlinks should the launcher fail.
-          compact update 0.38.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
@@ -352,8 +350,7 @@ jobs:
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
-          # Adopt the on-disk version, or wire its symlinks should the launcher fail.
-          compact update 0.38.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact

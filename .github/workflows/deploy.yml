@@ -149,10 +149,7 @@ jobs:
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
-          # `compact update <ver>` adopts an already-on-disk version without
-          # downloading. Should the launcher fail, wire the default symlinks
-          # it would have created.
-          compact update 0.38.0 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact
