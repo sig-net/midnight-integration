@@ -4,7 +4,7 @@
 #
 # The three midnight image tags are a MATCHED SET on the ledger-9 line (node
 # 2.1.300, indexer 4.4.200, proof server 9.0.2), paired with compactc
-# 0.38.0-rc.1 and the npm @midnightntwrk/ledger-v9 version the workspace
+# 0.38.0 and the npm @midnightntwrk/ledger-v9 version the workspace
 # resolves (1.0.2). Never bump one alone: move the set together with the npm
 # stack.
 services:

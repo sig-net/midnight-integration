@@ -39,7 +39,7 @@ only produces blocks while the flow's block pusher sends filler transfers.
 ```sh
 corepack enable
 yarn install
-compact compile --version    # must print 0.38.0-rc.1; if not, install it (ground rules)
+compact compile --version    # must print 0.38.0 (d542da7d7 2026-12-18); if not, install it (ground rules)
 cargo --version              # Rust via rustup: setup builds signet-responder's MinoCrab bundle
 yarn compile                 # run before the suites
 docker compose up -d          # node :9944, indexer :8088, proof server :6300, anvil :8545, TRE :9090
@@ -88,15 +88,12 @@ automatically).
   first either way).
 - **NEVER run a bare `compact update`**: it installs whatever stable is
   latest, which drifts from the pin and changes every compiled key.
-  Launcher 0.5.3 does not list 0.38.0-rc.1, so `compact update 0.38.0-rc.1`
-  alone fails with `Couldn't find version 0.38.0-rc.1`. Install it with the
-  README's "Installing the Compact compiler" recipe (unpack the release zip
-  into `${COMPACT_DIRECTORY:-$HOME/.compact}/versions/0.38.0-rc.1/<target>/`,
-  then `compact update 0.38.0-rc.1`). That moves the launcher default for
-  everything sharing that directory: on a shared machine export
-  `COMPACT_DIRECTORY` (a directory of your own) before the recipe and every
+  Install the pin with `compact update 0.38.0` (the README's "Installing the
+  Compact compiler"). That moves the launcher default for everything sharing
+  `${COMPACT_DIRECTORY:-$HOME/.compact}`: on a shared machine export
+  `COMPACT_DIRECTORY` (a directory of your own) before the install and every
   compile, and `ZKIR_V3` to the `zkir-v3` in its
-  `versions/0.38.0-rc.1/<target>/`, since the MinoCrab build otherwise takes
+  `versions/0.38.0/<target>/`, since the MinoCrab build otherwise takes
   the one beside `~/.compact/bin/compactc`.
 - Background any run that may zk-compile: redirect to a log file and watch
   it. Never sit on a foreground call with a 2-minute timeout.
