@@ -117,7 +117,7 @@ exception for that specific case.
   unprompted; let them opt in. Before you install, confirm the release is sound: it
   is not deprecated (from the `yarn npm info` above), and after install
   `yarn npm audit` reports no new advisory. The compact toolchain is likewise
-  PINNED, not floating: the launcher (`compact-v0.5.3`) and the compiler
+  PINNED, not floating: the launcher (`compact-v0.6.0`) and the compiler
   (`compactc 0.38.0`) are fetched by EXACT URL in the CI/publish workflows,
   which set `0.38.0` as the launcher default; the compile scripts call
   `compact compile` against that default, so locally you must pin the same default

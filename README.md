@@ -899,7 +899,7 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22.13 (24 recommended) | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node, and the repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.38.0 | `compact compile --version` → `0.38.0 (d542da7d7 2026-12-18)` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
+| Compact toolchain | launcher 0.6.0, compiler 0.38.0 | `compact --version` → `compact 0.6.0`, `compact compile --version` → `0.38.0 (d542da7d7 2026-12-18)` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
 | Rust (via rustup) | pinned per crate in `rust-toolchain.toml` | `cargo --version` | [rustup.rs](https://rustup.rs); `yarn compile:zk` builds signet-responder's zk bundle with it |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop (plugin package on Linux) |
@@ -932,7 +932,7 @@ Nothing of the `@sig-net/*` 0.27 line interoperates with this set: its contracts
 | `@sig-net/*` npm packages and the `signet-midnight-serde` crate | 0.28.0-rc.3 | [`packages/*/package.json`](packages), [`packages/midnight-serde-rs/Cargo.toml`](packages/midnight-serde-rs/Cargo.toml) | This repository's release. |
 | fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.48.0` | [`docker-compose.yaml`](docker-compose.yaml) | It meets this set only through the chain and the deployed contracts. |
 | Compact compiler | 0.38.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | The newest compiler release. |
-| Compact launcher | 0.5.3 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | It lists compactc 0.38.0 and installs it with `compact update 0.38.0`. |
+| Compact launcher | 0.6.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | The newest launcher release. It installs compactc 0.38.0 with `compact update 0.38.0`. |
 | Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) | The version Preview and Preprod run. Node 2.2.0-rc.1 is a release candidate that no public network runs. |
 | Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) | The newest stable indexer that serves ledger 9. |
 | Midnight proof server | 9.0.2 | [`docker-compose.yaml`](docker-compose.yaml) | The newest stable proof server that serves ledger 9. Proof server 10.0.0-rc.2 serves ledger 10. |
