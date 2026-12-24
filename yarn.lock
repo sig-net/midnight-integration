@@ -599,8 +599,8 @@ __metadata:
   dependencies:
     "@midnight-integration/test-caller-contract": "npm:*"
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
-    "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:7.0.0-rc.1"
     "@sig-net/midnight": "workspace:*"
     "@sig-net/midnight-contract-deploy": "workspace:*"
     "@types/node": "npm:^26.1.0"
@@ -618,8 +618,8 @@ __metadata:
   resolution: "@midnight-integration/lib@workspace:packages/lib"
   dependencies:
     "@midnightntwrk/ledger-v9": "npm:1.0.2"
-    "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-http-client-proof-provider": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "npm:7.0.0-rc.1"
     "@midnightntwrk/wallet-sdk-facade": "npm:5.0.1"
     "@sig-net/midnight-contract-deploy": "workspace:*"
     "@types/node": "npm:^26.1.0"
@@ -664,10 +664,10 @@ __metadata:
   dependencies:
     "@midnight-integration/lib": "npm:*"
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
-    "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-level-private-state-provider": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-node-zk-config-provider": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-level-private-state-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "npm:7.0.0-rc.1"
     "@sig-net/midnight": "workspace:*"
     "@sig-net/midnight-contract-deploy": "workspace:*"
     "@types/node": "npm:^26.1.0"
@@ -774,39 +774,39 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-contracts@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-contracts@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-contracts@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-contracts@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-utils": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
     effect: "npm:^3.22.1"
-  checksum: 10c0/2a3c190fee53209678088a0a8b50c077f48eb809f693048949e10f7281a11805e0242110c11c6e552834b20159f4c1d3fe241add44f1e8ffec3581590a35512f
+  checksum: 10c0/fe7ed6e256516e1bafc00f1df0f1438982614ea4500c2411ad14d1d2677fbfda8344cae21cc623c5b4b566f32fa8bb1c713eaef2218735bccc273995c8b980c9
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-http-client-proof-provider@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-http-client-proof-provider@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-http-client-proof-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-http-client-proof-provider@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-utils": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
     cross-fetch: "npm:^4.1.0"
-  checksum: 10c0/54613fdab3dba37728e922b928a0df3ead7fa11ef85f07e3a5dc8b19a7235bd1d4d83274e57c4e92aaae0ee4783466ce658c5245cd57e1a872d07733a32d12b5
+  checksum: 10c0/cb83a7d238deb62c6d0ccbdc53dc6a7dae6f93879176905e013b0407da54e6e975a6f6d0b52401c16b06b9e2e579b30dae71a66f5748b7787086dc74d516b070
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-indexer-public-data-provider@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-indexer-public-data-provider@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-indexer-public-data-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-indexer-public-data-provider@npm:7.0.0-rc.1"
   dependencies:
     "@apollo/client": "npm:^4.3.8"
     "@graphql-typed-document-node/core": "npm:^3.2.0"
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-utils": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
     buffer: "npm:^6.0.3"
     cross-fetch: "npm:^4.1.0"
     graphql: "npm:^17.1.0"
@@ -814,89 +814,92 @@ __metadata:
     isomorphic-ws: "npm:^5.0.0"
     rxjs: "npm:^7.8.2"
     ws: "npm:^8.23.1"
-  checksum: 10c0/430e619267ae9f656b9e08a666537ec3cc64ffed47399f09f2d8aeaaac0b22dc2ce2a6f0023070bae2b5550092db7674fb69ed2368a244470b88bb56bdd53bf2
+  checksum: 10c0/5f01166b873a94b774c30b6bc8a57a9fa1d7223328f3113010e6df057a56f8d6dddfb8dfbc1255bc86479865c37d5bdecb0dad06c7073eba1f869205a56c1a1e
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-level-private-state-provider@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-level-private-state-provider@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-level-private-state-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-level-private-state-provider@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-utils": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
     "@noble/ciphers": "npm:^2.4.0"
     "@noble/hashes": "npm:^2.4.0"
     abstract-level: "npm:^3.1.1"
     buffer: "npm:^6.0.3"
     level: "npm:^10.0.0"
     superjson: "npm:^2.2.7"
-  checksum: 10c0/c4bac4248a7a240d90eb4e13c7be056c508383d8b91fe3974e7c0f4abdf2931ccf706f26db71339525e5459fd76febd65b6699cabf740ef7d2b6bbc38017d9e9
+  checksum: 10c0/b025158ee080d1ba66d4c8c613bf780ba9bd374d09b98434a35dff8fc9ccdb11f1d18b48395a01efef43343309a8992359ea791911c704cf4dbdfcdfe2805a9c
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-node-zk-config-provider@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-node-zk-config-provider@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-node-zk-config-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-node-zk-config-provider@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-utils": "npm:6.0.1-0-pre.51c6c647"
-  checksum: 10c0/be87da20648e1fb2ed5461957ce10e48c605e4497219418ee67ae1ce385225393b66e48b2d842c7dcb1839b51f370e1feb34f68dd06f2abe89cbb1d720e7e87b
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+  checksum: 10c0/2c2d016ee0ab34f0b10d970c4cc2cb7cb7f2ccdee36750a7bda49c8a3cd2a26b5e0401737a5df6e36a665ac3619aff2be5681dfbd01e3080b06fe3f0b8c59c33
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-protocol@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-protocol@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-protocol@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-protocol@npm:7.0.0-rc.1"
   dependencies:
     "@midnight-ntwrk/onchain-runtime-v3": "npm:^3.0.0"
     "@midnightntwrk/compact-js": "npm:6.2.0-rc.0"
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/compact-runtime-v2": "npm:0.23.0"
+    "@midnightntwrk/ledger-v10": "npm:1.0.0-rc.0"
     "@midnightntwrk/ledger-v8": "npm:8.1.3"
     "@midnightntwrk/ledger-v9": "npm:1.0.2"
     "@midnightntwrk/onchain-runtime-v4": "npm:4.0.2"
+    "@midnightntwrk/onchain-runtime-v5": "npm:5.0.0-rc.0"
     "@midnightntwrk/platform-js": "npm:4.0.0"
     compact-runtime-ledger8: "npm:@midnight-ntwrk/compact-runtime@0.16.0"
     effect: "npm:^3.22.1"
-  checksum: 10c0/921de58b7f55bc0d7581b830dfbe94dd834cd57925bfe69ea4bba0d8238c3225a50808bc64b5af1fbe03f4c25295c6a499dfe5e9a3ab472698d8b308d64d27a4
+  checksum: 10c0/2d231dd13e5ea70e291d082713e78de6ee9fb128f5c6db6ce1c2c821f233bbfde0495cc89b82f6e811551bbb3612350c141e0b69694f74bdddaaff598d66c9e4
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-types@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-types@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-types@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-types@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
     effect: "npm:^3.22.1"
     pino: "npm:^10.4.0"
     rxjs: "npm:^7.8.2"
-  checksum: 10c0/d04fcb705df7c19c4982a8d276906abc7e7b46c5e9e78f5a6686edbb96c94b6b92e0768f97346942c7df8cbbad03be6d7b6e0e875b3c9d59b2967432818e16c3
+  checksum: 10c0/32b23db11dd096ef14566f1f3d947312c50bf7b1f653bf586bea00c2468db2d8738696968ec58b74c5edf43b56cdd67cbc53390898f00d7c2958d1d03cb62831
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js-utils@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js-utils@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js-utils@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-utils@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
     "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
     "@noble/hashes": "npm:^2.4.0"
     buffer: "npm:^6.0.3"
-  checksum: 10c0/7752dbe0f22e7a7c1c6954c5076ec1e420984aac4bde4b47747994c4bdf1e0c9868431cc6d621080ef9b661000f831561eabcddad4be3a498b49bc3f3338580d
+  checksum: 10c0/e127be4e77a6150f4cc3c057c9317cc99b24679322f9edd79c8d48817457f0c5e7e9b2b34f8dbedf71663110c85842db6da46f6afcc134c8dfaddb19b003817a
   languageName: node
   linkType: hard
 
-"@midnightntwrk/midnight-js@npm:6.0.1-0-pre.51c6c647":
-  version: 6.0.1-0-pre.51c6c647
-  resolution: "@midnightntwrk/midnight-js@npm:6.0.1-0-pre.51c6c647"
+"@midnightntwrk/midnight-js@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js@npm:7.0.0-rc.1"
   dependencies:
-    "@midnightntwrk/midnight-js-contracts": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-protocol": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
-    "@midnightntwrk/midnight-js-utils": "npm:6.0.1-0-pre.51c6c647"
-  checksum: 10c0/751dcfad8d2980f06c3d004535cdcd3ea2ec438164048f38712db211602b64b51bf58ad2e4d28a3fec11664d30061442f9e3b7f32465d49d4cc789cf7ed6a4d8
+    "@midnightntwrk/midnight-js-contracts": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+  checksum: 10c0/1e0ae87251b0ff7487e8d0dfe2a00e6c7966e2f06f91d1230d184b261480cf0415c3cbd53c5a27c1cd874e83acfd727f84d837a9201d99fa9633f3e5da7591b9
   languageName: node
   linkType: hard
 
@@ -907,7 +910,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@midnightntwrk/onchain-runtime-v5@npm:^5.0.0-rc.0":
+"@midnightntwrk/onchain-runtime-v5@npm:5.0.0-rc.0, @midnightntwrk/onchain-runtime-v5@npm:^5.0.0-rc.0":
   version: 5.0.0-rc.0
   resolution: "@midnightntwrk/onchain-runtime-v5@npm:5.0.0-rc.0"
   checksum: 10c0/9e1c94d7a88154ff296a0505f85f207056a6afb45694cf8feaa1a9b259c30ca263dbc2f02dcb51c7bf55639f471b049d471a062a6663136175ea89e2da9ae2e9
@@ -2332,7 +2335,7 @@ __metadata:
     "@midnightntwrk/compact-js": "npm:6.2.0-rc.0"
     "@midnightntwrk/compact-js-node": "npm:6.2.0-rc.0"
     "@midnightntwrk/ledger-v9": "npm:1.0.2"
-    "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js": "npm:7.0.0-rc.1"
     "@midnightntwrk/platform-js": "npm:4.0.0"
     "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
     "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
@@ -2343,9 +2346,9 @@ __metadata:
     "@midnightntwrk/wallet-sdk-shielded": "npm:4.0.1"
     "@midnightntwrk/wallet-sdk-unshielded-wallet": "npm:4.0.1"
     "@scure/bip39": "npm:^2.2.0"
-    "@sig-net/midnight": "npm:^0.28.0-rc.2"
-    "@sig-net/midnight-responder": "npm:^0.28.0-rc.2"
-    "@sig-net/midnight-signer": "npm:^0.28.0-rc.2"
+    "@sig-net/midnight": "npm:^0.28.0-rc.3"
+    "@sig-net/midnight-responder": "npm:^0.28.0-rc.3"
+    "@sig-net/midnight-signer": "npm:^0.28.0-rc.3"
     "@types/node": "npm:^26.1.0"
     "@vitest/coverage-v8": "npm:^5.0.0"
     effect: "npm:^3.22.2"
@@ -2356,13 +2359,13 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@sig-net/midnight-responder@npm:^0.28.0-rc.2, @sig-net/midnight-responder@workspace:packages/signet-responder":
+"@sig-net/midnight-responder@npm:^0.28.0-rc.3, @sig-net/midnight-responder@workspace:packages/signet-responder":
   version: 0.0.0-use.local
   resolution: "@sig-net/midnight-responder@workspace:packages/signet-responder"
   dependencies:
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
-    "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
-    "@sig-net/midnight": "npm:^0.28.0-rc.2"
+    "@midnightntwrk/midnight-js": "npm:7.0.0-rc.1"
+    "@sig-net/midnight": "npm:^0.28.0-rc.3"
     "@types/node": "npm:^26.1.0"
     "@vitest/coverage-v8": "npm:^5.0.0"
     typescript: "npm:^7.0.2"
@@ -2371,7 +2374,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@sig-net/midnight-serde@npm:^0.28.0-rc.2, @sig-net/midnight-serde@workspace:*, @sig-net/midnight-serde@workspace:packages/midnight-serde-ts":
+"@sig-net/midnight-serde@npm:^0.28.0-rc.3, @sig-net/midnight-serde@workspace:*, @sig-net/midnight-serde@workspace:packages/midnight-serde-ts":
   version: 0.0.0-use.local
   resolution: "@sig-net/midnight-serde@workspace:packages/midnight-serde-ts"
   dependencies:
@@ -2384,13 +2387,13 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@sig-net/midnight-signer@npm:^0.28.0-rc.2, @sig-net/midnight-signer@workspace:packages/signet-signer":
+"@sig-net/midnight-signer@npm:^0.28.0-rc.3, @sig-net/midnight-signer@workspace:packages/signet-signer":
   version: 0.0.0-use.local
   resolution: "@sig-net/midnight-signer@workspace:packages/signet-signer"
   dependencies:
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
-    "@midnightntwrk/midnight-js": "npm:6.0.1-0-pre.51c6c647"
-    "@sig-net/midnight": "npm:^0.28.0-rc.2"
+    "@midnightntwrk/midnight-js": "npm:7.0.0-rc.1"
+    "@sig-net/midnight": "npm:^0.28.0-rc.3"
     "@types/node": "npm:^26.1.0"
     "@vitest/coverage-v8": "npm:^5.0.0"
     typescript: "npm:^7.0.2"
@@ -2399,14 +2402,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@sig-net/midnight@npm:^0.28.0-rc.2, @sig-net/midnight@workspace:*, @sig-net/midnight@workspace:packages/signet-midnight":
+"@sig-net/midnight@npm:^0.28.0-rc.3, @sig-net/midnight@workspace:*, @sig-net/midnight@workspace:packages/signet-midnight":
   version: 0.0.0-use.local
   resolution: "@sig-net/midnight@workspace:packages/signet-midnight"
   dependencies:
     "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
-    "@midnightntwrk/midnight-js-types": "npm:6.0.1-0-pre.51c6c647"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
     "@noble/curves": "npm:^2.2.0"
-    "@sig-net/midnight-serde": "npm:^0.28.0-rc.2"
+    "@sig-net/midnight-serde": "npm:^0.28.0-rc.3"
     "@types/node": "npm:^26.1.0"
     "@vitest/coverage-v8": "npm:^5.0.0"
     ethers: "npm:^6.17.0"

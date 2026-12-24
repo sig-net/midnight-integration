@@ -17,10 +17,10 @@
   },
   "dependencies": {
     "@midnight-integration/lib": "*",
-    "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
-    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.1-0-pre.51c6c647",
-    "@midnightntwrk/midnight-js-level-private-state-provider": "6.0.1-0-pre.51c6c647",
-    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "7.0.0-rc.1",
     "@sig-net/midnight": "workspace:*",
     "@sig-net/midnight-contract-deploy": "workspace:*"
   },
