@@ -20,8 +20,8 @@
   },
   "dependencies": {
     "@midnightntwrk/ledger-v9": "1.0.2",
-    "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
-    "@midnightntwrk/midnight-js-http-client-proof-provider": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js": "7.0.0-rc.1",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "7.0.0-rc.1",
     "@midnightntwrk/wallet-sdk-facade": "5.0.1",
     "@sig-net/midnight-contract-deploy": "workspace:*"
   }
