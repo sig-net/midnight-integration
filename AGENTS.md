@@ -118,13 +118,12 @@ exception for that specific case.
   is not deprecated (from the `yarn npm info` above), and after install
   `yarn npm audit` reports no new advisory. The compact toolchain is likewise
   PINNED, not floating: the launcher (`compact-v0.5.3`) and the compiler
-  (`compactc 0.38.0-rc.1`) are fetched by EXACT URL in the CI/publish workflows,
-  which set `0.38.0-rc.1` as the launcher default; the compile scripts call
+  (`compactc 0.38.0`) are fetched by EXACT URL in the CI/publish workflows,
+  which set `0.38.0` as the launcher default; the compile scripts call
   `compact compile` against that default, so locally you must pin the same default
-  or your `managed/` output will diverge. Launcher 0.5.3 does not list
-  0.38.0-rc.1, so `compact update 0.38.0-rc.1` alone fails: unpack the release
-  zip into the launcher's `versions/` first, as the README's "Installing the
-  Compact compiler" recipe does. The
+  or your `managed/` output will diverge. Locally, `compact update 0.38.0`
+  installs it and makes it the default (the README's "Installing the Compact
+  compiler"). The
   launcher tag, the compiler URL, the SHA-256 checksums the workflows verify for
   the two downloads (installer script and compactc zip), the workflow cache
   keys, `COMPACTC_VERSION`, `RUNTIME_VERSION` and every platform hash in

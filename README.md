@@ -232,7 +232,7 @@ Set up your contract for integration with the Sig Network MPC's sign bidirection
    COMPACT_PATH=node_modules compact compile src/my-contract.compact src/managed/my-contract
    ```
 
-   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently 0.38.0-rc.1, installed as [Installing the Compact compiler](#installing-the-compact-compiler) shows).
+   The Compact toolchain requirements in [Prerequisites](#prerequisites) apply to integrators too: compile with the pinned compiler version (currently 0.38.0, installed as [Installing the Compact compiler](#installing-the-compact-compiler) shows).
 
 3. Declare the required Sig Network protocol state in your ledger (plus recommended deployer identity and initialisation state). The event map can sit at ANY ledger field. Each notification call your contract makes passes the stored request's id beside a notification that carries the map's resolved ledger-tree path (see [The Request Map's Ledger-Tree Path](#the-request-maps-ledger-tree-path)), and the MPC looks the authenticated request up there by that id.
 
@@ -854,7 +854,7 @@ Three end to end suites run against the local docker stack. The generic suite dr
    ```sh
    corepack enable
    yarn install
-   compact compile --version    # 0.38.0-rc.1 (cdf873dcc 2026-12-11)
+   compact compile --version    # 0.38.0 (d542da7d7 2026-12-18)
    yarn compile
    ```
 3. Start the local stack (Midnight node, indexer, proof server, anvil EVM, TRE Tron) with `docker compose up -d`. The fakenet MPC responder is started automatically by the test setup once the signet signer and the responder are deployed.
@@ -899,7 +899,7 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 | ------- | ------| ------  |----------- |
 | Node | ≥ 22.13 (24 recommended) | `node --version` | [nodejs.org](https://nodejs.org) or your version manager (nvm, fnm, …) |
 | Yarn 4 (via Corepack) | 4.x | `corepack enable && yarn --version` | Corepack ships with Node, and the repo's `packageManager` field pins the Yarn version |
-| Compact toolchain | compiler 0.38.0-rc.1 | `compact compile --version` → `0.38.0-rc.1` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
+| Compact toolchain | compiler 0.38.0 | `compact compile --version` → `0.38.0 (d542da7d7 2026-12-18)` | Install the `compact` launcher per [Midnight's docs](https://docs.midnight.network/), then the compiler as [Installing the Compact compiler](#installing-the-compact-compiler) shows |
 | Rust (via rustup) | pinned per crate in `rust-toolchain.toml` | `cargo --version` | [rustup.rs](https://rustup.rs); `yarn compile:zk` builds signet-responder's zk bundle with it |
 | A docker environment | any recent engine | `docker --version` | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS/Windows) or your distro's engine, with **≥ 16 GB RAM allocated** (see note) |
 | Docker Compose v2 | ≥ 2.x | `docker compose version` | Included with Docker Desktop (plugin package on Linux) |
@@ -910,45 +910,41 @@ Two guards in the workflows back this flow: a stable tag must point at a commit 
 
 ## Installing the Compact compiler
 
-The `compact` launcher 0.5.3 does not list compactc 0.38.0-rc.1, so `compact update 0.38.0-rc.1` on its own fails with `Couldn't find version 0.38.0-rc.1`. Unpack the release archive where the launcher keeps its versions, and `compact update` then makes it the default. Set `COMPACTC_TARGET` to your platform's archive suffix: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-darwin` or `aarch64-darwin` (the archives are on the [LFDT-Minokawa/compact releases](https://github.com/LFDT-Minokawa/compact/releases/tag/compactc-v0.38.0-rc.1) page):
+Install the pinned compiler with the `compact` launcher, then check it:
 
 ```sh
-COMPACTC_TARGET=x86_64-unknown-linux-musl
-COMPACTC_DIR="${COMPACT_DIRECTORY:-$HOME/.compact}/versions/0.38.0-rc.1/$COMPACTC_TARGET"
-mkdir -p "$COMPACTC_DIR"
-curl -fsSL -o compactc.zip "https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_$COMPACTC_TARGET.zip"
-unzip -qo compactc.zip -d "$COMPACTC_DIR"
-rm compactc.zip
-compact update 0.38.0-rc.1
+compact update 0.38.0
 compact compile --version
 ```
 
-The last line prints `0.38.0-rc.1 (cdf873dcc 2026-12-11)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default.
+The last line prints `0.38.0 (d542da7d7 2026-12-18)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default. On a machine you share, export `COMPACT_DIRECTORY` (a directory of your own) before installing and compiling, so that the launcher default of other users stays where it is.
 
 ## Matched Set
 
 These versions move together. Bumping one alone produces a stack that compiles but does not interoperate, and the failure is usually silent: a responder that does not recognise a request simply never answers it.
 
-Each component sits at the highest stable version that supports compactc 0.38.0-rc.1, and where no stable version does, at the highest release candidate or unstable build that does. midnight-js `6.0.1-0-pre.51c6c647` and compact-js `6.2.0-rc.0` are the only published builds that bind `@midnightntwrk/compact-runtime-v1` 0.23.0, the runtime the 0.38.0-rc.1 compiler's generated code imports and checks for: the stable midnight-js 6.0.0 and compact-js 6.1.0 bind `@midnight-ntwrk/compact-runtime` 0.22.0. The midnight-js pin is a per-commit snapshot, not a tagged release.
+Each component sits at the newest stable version that serves ledger 9 with compactc 0.38.0, and where no stable version does, at the newest release candidate. The table gives the reason for each version.
 
 Nothing of the `@sig-net/*` 0.27 line interoperates with this set: its contracts, verifier keys, wire format and package APIs are all incompatible with 0.28's.
 
-| Component | Version | Pinned in |
-| ------- | ------ | ------ |
-| `@sig-net/*` npm packages and the `signet-midnight-serde` crate | 0.28.0-rc.2 | [`packages/*/package.json`](packages), [`packages/midnight-serde-rs/Cargo.toml`](packages/midnight-serde-rs/Cargo.toml) |
-| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.48.0` | [`docker-compose.yaml`](docker-compose.yaml) |
-| Compact compiler | 0.38.0-rc.1 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) |
-| Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) |
-| Midnight proof server | 9.0.2 | [`docker-compose.yaml`](docker-compose.yaml) |
-| `@midnightntwrk/compact-runtime-v1` | 0.23.0 | [`packages/*/package.json`](packages), `RUNTIME_VERSION` in [`packages/midnight-serde-conformance/src/toolchain.ts`](packages/midnight-serde-conformance/src/toolchain.ts) |
-| midnight-js (`@midnightntwrk/midnight-js` and its `midnight-js-*` packages) | 6.0.1-0-pre.51c6c647 | [`packages/*/package.json`](packages) |
-| compact-js (`@midnightntwrk/compact-js`, `@midnightntwrk/compact-js-node`) | 6.2.0-rc.0 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json) |
-| `@midnightntwrk/ledger-v9` | 1.0.2 | [`package.json`](package.json) resolutions |
-| `@midnightntwrk/onchain-runtime-v4` | 4.0.2 | [`package.json`](package.json) resolutions |
-| Midnight wallet SDK (`@midnightntwrk/wallet-sdk-*`) | per package, `wallet-sdk-facade` 5.0.1 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json), [`packages/lib/package.json`](packages/lib/package.json), [`package.json`](package.json) resolutions (`wallet-sdk-address-format` 4.0.1) |
-| `effect` | 3.22.6 | [`package.json`](package.json) resolutions |
-| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.2, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) |
+| Component | Version | Pinned in | Why this version |
+| ------- | ------ | ------ | ------ |
+| `@sig-net/*` npm packages and the `signet-midnight-serde` crate | 0.28.0-rc.3 | [`packages/*/package.json`](packages), [`packages/midnight-serde-rs/Cargo.toml`](packages/midnight-serde-rs/Cargo.toml) | This repository's release. |
+| fakenet MPC responder | `ghcr.io/sig-net/fakenet:0.48.0` | [`docker-compose.yaml`](docker-compose.yaml) | It meets this set only through the chain and the deployed contracts. |
+| Compact compiler | 0.38.0 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | The newest compiler release. |
+| Compact launcher | 0.5.3 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`.github/workflows/publish.yml`](.github/workflows/publish.yml), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | It lists compactc 0.38.0 and installs it with `compact update 0.38.0`. |
+| Midnight node | 2.1.300 | [`docker-compose.yaml`](docker-compose.yaml) | The version Preview and Preprod run. Node 2.2.0-rc.1 is a release candidate that no public network runs. |
+| Midnight indexer | 4.4.200 | [`docker-compose.yaml`](docker-compose.yaml) | The newest stable indexer that serves ledger 9. |
+| Midnight proof server | 9.0.2 | [`docker-compose.yaml`](docker-compose.yaml) | The newest stable proof server that serves ledger 9. Proof server 10.0.0-rc.2 serves ledger 10. |
+| `@midnightntwrk/compact-runtime-v1` | 0.23.0 | [`packages/*/package.json`](packages), `RUNTIME_VERSION` in [`packages/midnight-serde-conformance/src/toolchain.ts`](packages/midnight-serde-conformance/src/toolchain.ts) | The runtime that compactc 0.38.0's generated code imports and checks for. |
+| midnight-js (`@midnightntwrk/midnight-js` and its `midnight-js-*` packages) | 7.0.0-rc.1 | [`packages/*/package.json`](packages) | The newest tagged release that binds `@midnightntwrk/compact-runtime-v1` 0.23.0. The stable midnight-js 6.0.0 binds `@midnight-ntwrk/compact-runtime` 0.22.0. |
+| compact-js (`@midnightntwrk/compact-js`, `@midnightntwrk/compact-js-node`) | 6.2.0-rc.0 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json) | The version midnight-js 7.0.0-rc.1 pins, and the newest release that binds `@midnightntwrk/compact-runtime-v1` 0.23.0. The stable compact-js 6.1.0 binds `@midnight-ntwrk/compact-runtime` 0.22.0. |
+| `@midnightntwrk/platform-js` | 4.0.0 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json) | The newest release, and the version midnight-js 7.0.0-rc.1 pins. |
+| `@midnightntwrk/ledger-v9` | 1.0.2 | [`package.json`](package.json) resolutions | The newest release, and the version midnight-js 7.0.0-rc.1 pins. |
+| `@midnightntwrk/onchain-runtime-v4` | 4.0.2 | [`package.json`](package.json) resolutions | The newest release, and the version midnight-js 7.0.0-rc.1 pins. |
+| Midnight wallet SDK (`@midnightntwrk/wallet-sdk-*`) | per package, `wallet-sdk-facade` 5.0.1 | [`packages/signet-contract-deploy/package.json`](packages/signet-contract-deploy/package.json), [`packages/lib/package.json`](packages/lib/package.json), [`package.json`](package.json) resolutions (`wallet-sdk-address-format` 4.0.1) | The newest stable wallet SDK that serves ledger 9. `wallet-sdk-facade` 6.0.0-rc.0 serves ledger 10. |
+| `effect` | 3.22.6 | [`package.json`](package.json) resolutions | The newest 3.x release: midnight-js 7.0.0-rc.1 and compact-js 6.2.0-rc.0 require `effect` ^3.22.1. |
+| MinoCrab | `sig-net/minocrab` rev `b41babe`, with the `midnight-*` crates it locks (`midnight-ledger-v9` 1.0.2, `midnight-zkir` 3.2.0) | [`packages/signet-responder/minocrab/Cargo.toml`](packages/signet-responder/minocrab/Cargo.toml) | `midnight-zkir` 3.2.0 is the version of the `zkir-v3` that compactc 0.38.0 ships, and the other `midnight-*` crates are the versions midnight-node 2.1.300 locks. |
 
 **NOTE:** the real MPC ([sig-net/mpc](https://github.com/sig-net/mpc)) serves contracts built from this set only once it adopts `signet-midnight-serde` 0.28, the crate that writes the attested output in Midnight's serialisation. Until then this set runs against the fakenet MPC responder alone.
 
