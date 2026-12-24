@@ -11,7 +11,7 @@ publish = false
 
 # The `midnight-*` crates are the crates.io versions midnight-node 2.1.300
 # locks, except `midnight-zkir`, which is the version of the `zkir-v3` that
-# compactc 0.38.0-rc.1 ships. A broad `cargo update` moves them.
+# compactc 0.38.0 ships. A broad `cargo update` moves them.
 [dependencies]
 anyhow = "1.0.100"
 midnight-base-crypto = "1.1.1"
