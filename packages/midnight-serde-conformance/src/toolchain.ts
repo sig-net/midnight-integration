@@ -8,17 +8,17 @@ import { fileURLToPath } from "node:url";
 import runtimePackage from "@midnightntwrk/compact-runtime-v1/package.json" with { type: "json" };
 
 /** Release whose compiler binaries define the corpus layout. */
-export const COMPACTC_VERSION = "0.38.0-rc.1";
+export const COMPACTC_VERSION = "0.38.0";
 
 /** Pinned compact-runtime version used by generated circuit JavaScript. */
 export const RUNTIME_VERSION = "0.23.0";
 
 /** SHA-256 of compactc.bin for each verified build of the pinned release. */
 export const COMPILER_BUILDS: Readonly<Record<string, string>> = {
-  "darwin-x64": "e8b30dca30b4e6e0718fa3a31cdb6161dfa7276e58d81d61c84da1fc8542a74d",
-  "linux-arm64": "f34020a56bc4ff820ae3176949c2860d3359401579355a13f49c43b74ea2e804",
-  "darwin-arm64": "d3c9253e5e583420f92ee537a75ca6a95bb5c0e73b5e8d9e94dfb2bbbaa4bc2d",
-  "linux-x64": "6abfca0e406d39ad5c78e9cada046bfeb71b4422454ed85a37e37a5ee3075464",
+  "darwin-x64": "6446f0f9e164e2b29a9b0525edc212bad2e5be140a28e58a3922cba58c7fbd38",
+  "linux-arm64": "8541a3d87c165f3b1ca672fec48fc94a696db71613f45e3e8e063233b23a6162",
+  "darwin-arm64": "07528345226058e6f596e5bff7bfe61c35fd9d823e9fe0b63d1e606a3d390d66",
+  "linux-x64": "e411c12d6293e1267acccf83efc22db08de3ba8d1827cb89ba97fbb92c99e5da",
 };
 
 /** Identity of the compiler run that produced a managed fixture. */
