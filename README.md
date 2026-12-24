@@ -917,7 +917,7 @@ compact update 0.38.0
 compact compile --version
 ```
 
-The last line prints `0.38.0 (d542da7d7 2026-12-18)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default. On a machine you share, export `COMPACT_DIRECTORY` (a directory of your own) before installing and compiling, so that the launcher default of other users stays where it is.
+The last line prints `0.38.0 (d542da7d7 2026-12-18)`. Never run a bare `compact update`: it installs the latest stable compiler, whatever it is, and the compile scripts use the launcher's default. On a machine you share, export `COMPACT_DIRECTORY` (a directory of your own) before installing and compiling, so that the launcher default of other users stays where it is. Export `ZKIR_V3` as well, set to the `zkir-v3` of that directory's compiler (`$COMPACT_DIRECTORY/versions/0.38.0/<platform>/zkir-v3`): `yarn compile:zk` takes `zkir-v3` from `ZKIR_V3`, or else from beside `~/.compact/bin/compactc` or the first `compactc` on `PATH`, and does not read `COMPACT_DIRECTORY`.
 
 ## Matched Set
 
