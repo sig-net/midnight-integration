@@ -1,6 +1,6 @@
 [package]
 name = "signet-responder-zk"
-version = "0.28.0-rc.2"
+version = "0.28.0-rc.3"
 edition = "2024"
 description = "The signet responder's circuits in MinoCrab, and the zk bundle compiled from them."
 repository = "https://github.com/sig-net/midnight-integration"
@@ -11,7 +11,7 @@ publish = false
 
 # The `midnight-*` crates are the crates.io versions midnight-node 2.1.300
 # locks, except `midnight-zkir`, which is the version of the `zkir-v3` that
-# compactc 0.38.0-rc.1 ships. A broad `cargo update` moves them.
+# compactc 0.38.0 ships. A broad `cargo update` moves them.
 [dependencies]
 anyhow = "1.0.100"
 midnight-base-crypto = "1.1.1"

@@ -128,31 +128,28 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.compact/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.compact/bin" >> "$GITHUB_PATH"
-          # Launcher pinned to compact-v0.5.3 (never releases/latest): the
+          # Launcher pinned to compact-v0.6.0 (never releases/latest): the
           # toolchain is frozen, so bump this tag deliberately.
           if ! command -v compact >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -LsSf --retry 4 -o /tmp/compact-installer.sh \
-              https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh
-            echo "5ad9c8f53dd09c39ebd4290dc47d1742d36b01ad65859eed41e7658ac65bdff8  /tmp/compact-installer.sh" | sha256sum -c
+              https://github.com/midnightntwrk/compact/releases/download/compact-v0.6.0/compact-installer.sh
+            echo "b82823c052e65a322722d8b129b104c3ca7673312eecc0d1f9e38d23bc0a1a8c  /tmp/compact-installer.sh" | sha256sum -c
             sh /tmp/compact-installer.sh
           fi
-          # compactc 0.38.0-rc.1 from the toolchain's LF home (LFDT-Minokawa/compact),
+          # compactc 0.38.0 from the toolchain's LF home (LFDT-Minokawa/compact),
           # fetched by exact URL and checksum, then adopted by the launcher.
           # Part of the ledger-9 MATCHED SET (see docker-compose.yaml's
           # image-tag comment). Bump it together with the npm stack.
-          COMPACTC_DIR="$HOME/.compact/versions/0.38.0-rc.1/x86_64-unknown-linux-musl"
+          COMPACTC_DIR="$HOME/.compact/versions/0.38.0/x86_64-unknown-linux-musl"
           if [ ! -x "$COMPACTC_DIR/compactc" ]; then
             mkdir -p "$COMPACTC_DIR"
             curl -fsSL --retry 4 -o /tmp/compactc.zip \
-              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0-rc.1/compactc_v0.38.0-rc.1_x86_64-unknown-linux-musl.zip
-            echo "b97f13ed58319ab5b57f61570df020a3ef1fdb71e2d78db707974b839e4fab36  /tmp/compactc.zip" | sha256sum -c
+              https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.38.0/compactc_v0.38.0_x86_64-unknown-linux-musl.zip
+            echo "4da602658f6b3472db3ce7d44cc2ad6f05431e212692c4436244b6c09af96b27  /tmp/compactc.zip" | sha256sum -c
             unzip -qo /tmp/compactc.zip -d "$COMPACTC_DIR"
             chmod +x "$COMPACTC_DIR"/*
           fi
-          # `compact update <ver>` adopts an already-on-disk version without
-          # downloading. If the launcher refuses (version not in its
-          # channel), wire the default symlinks it would have created.
-          compact update 0.38.0-rc.1 || ln -sfn "$COMPACTC_DIR"/* "$HOME/.compact/bin/"
+          compact update 0.38.0
           compact compile --version
       - name: Read the compact compiler version (part of the zk cache key)
         id: compact

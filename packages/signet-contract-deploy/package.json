@@ -1,6 +1,6 @@
 {
   "name": "@sig-net/midnight-contract-deploy",
-  "version": "0.28.0-rc.2",
+  "version": "0.28.0-rc.3",
   "repository": {
     "type": "git",
     "url": "https://github.com/sig-net/midnight-integration",
@@ -39,7 +39,7 @@
     "@midnightntwrk/compact-js": "6.2.0-rc.0",
     "@midnightntwrk/compact-js-node": "6.2.0-rc.0",
     "@midnightntwrk/ledger-v9": "1.0.2",
-    "@midnightntwrk/midnight-js": "6.0.1-0-pre.51c6c647",
+    "@midnightntwrk/midnight-js": "7.0.0-rc.1",
     "@midnightntwrk/platform-js": "4.0.0",
     "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
     "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
@@ -50,9 +50,9 @@
     "@midnightntwrk/wallet-sdk-shielded": "4.0.1",
     "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.1",
     "@scure/bip39": "^2.2.0",
-    "@sig-net/midnight": "^0.28.0-rc.2",
-    "@sig-net/midnight-responder": "^0.28.0-rc.2",
-    "@sig-net/midnight-signer": "^0.28.0-rc.2",
+    "@sig-net/midnight": "^0.28.0-rc.3",
+    "@sig-net/midnight-responder": "^0.28.0-rc.3",
+    "@sig-net/midnight-signer": "^0.28.0-rc.3",
     "effect": "^3.22.2"
   },
   "devDependencies": {
